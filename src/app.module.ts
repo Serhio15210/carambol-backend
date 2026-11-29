@@ -14,6 +14,7 @@ import { BilliardTablesModule } from '@/modules/tables/billiard-tables.module';
 import { ClubsModule } from '@/modules/clubs/clubs.module';
 import { OrdersModule } from '@/modules/orders/orders.module';
 import { MembershipsModule } from '@/modules/memberships/memberships.module';
+import { ReportsModule } from '@/modules/reports/reports.module';
 
 // Корневой модуль: собирает инфраструктуру (конфиг, БД) и все фича-модули.
 // Новый модуль (например, Tables) подключается одной строкой в imports.
@@ -33,6 +34,7 @@ import { MembershipsModule } from '@/modules/memberships/memberships.module';
     BilliardTablesModule,
     OrdersModule,
     MembershipsModule,
+    ReportsModule,
     AuthModule,
     AuditModule,
   ],
