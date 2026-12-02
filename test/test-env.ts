@@ -1,4 +1,7 @@
 // The e2e tests truncate every table before each test, so they must never touch a real database.
+// Redis keeps 16 numbered databases; the tests use number 1, so flushing it never touches dev data (0).
+export const TEST_REDIS_URL = process.env.TEST_REDIS_URL ?? 'redis://localhost:6379/1';
+
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://postgres:postgres@localhost:5432/carambol_test';
 
@@ -12,6 +15,7 @@ export function useTestEnv(): void {
     );
   }
   process.env.DATABASE_URL = TEST_DATABASE_URL;
+  process.env.REDIS_URL = TEST_REDIS_URL;
   process.env.JWT_SECRET ??= 'e2e-test-secret';
   process.env.NODE_ENV = 'test';
   process.env.SCHEDULER_ENABLED = 'false'; // a cron tick in the middle of a test would change its data

@@ -9,6 +9,7 @@ import {
 import { Request, Response } from 'express';
 import { STATUS_CODES } from 'http';
 import { QueryFailedError } from 'typeorm';
+import { TooManyRequestsException } from '@/common/exceptions/too-many-requests.exception';
 
 // PostgreSQL error codes: https://www.postgresql.org/docs/current/errcodes-appendix.html
 const PG_UNIQUE_VIOLATION = '23505';
@@ -37,6 +38,11 @@ export class AllExceptionsFilter implements ExceptionFilter {
         `${request.method} ${request.url}`,
         exception instanceof Error ? exception.stack : String(exception),
       );
+    }
+
+    // 429 tells the client WHEN to try again (standard header, in seconds).
+    if (exception instanceof TooManyRequestsException) {
+      response.setHeader('Retry-After', String(exception.retryAfterSeconds));
     }
 
     response.status(status).json({

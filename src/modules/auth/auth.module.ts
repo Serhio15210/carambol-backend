@@ -9,6 +9,8 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { SessionsService } from './sessions.service';
 import { JwtStrategy } from './jwt.strategy';
+import { LoginAttemptsService } from './login-attempts.service';
+import { TokenDenylistService } from './token-denylist.service';
 
 @Module({
   imports: [
@@ -29,6 +31,12 @@ import { JwtStrategy } from './jwt.strategy';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, SessionsService, JwtStrategy],
+  providers: [
+    AuthService,
+    SessionsService,
+    JwtStrategy,
+    LoginAttemptsService,
+    TokenDenylistService,
+  ],
 })
 export class AuthModule {}

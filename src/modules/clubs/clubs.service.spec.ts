@@ -9,6 +9,7 @@ import { CreateClubDto } from './dto/create-club.dto';
 import { NearbyClubsQueryDto } from './dto/nearby-clubs-query.dto';
 import { Club } from './entities/club.entity';
 import { ClubsService } from './clubs.service';
+import { ScheduleCache } from './schedule-cache';
 
 // In-memory stand-in for Repository<Club>. It behaves like TypeORM for the methods the lesson
 // contract allows: save() writes the generated id and defaults into the SAME object it receives.
@@ -124,6 +125,7 @@ describe('ClubsService', () => {
       {
         record,
       } as unknown as AuditService,
+      { forget: () => Promise.resolve() } as unknown as ScheduleCache,
     );
   });
 
