@@ -1,9 +1,11 @@
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { Redis } from 'ioredis';
 import { DataSource } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { configureApp } from '@/app.setup';
+import { REDIS } from '@/database/redis.module';
 import { ensureSuperadmin } from '@/database/seeds/superadmin.seed';
 import { PAYMENT_GATEWAY, PaymentGateway } from '@/modules/payments/payment-gateway';
 import { User } from '@/modules/users/entities/user.entity';
@@ -27,7 +29,9 @@ export async function createTestApp(
 
 // Empties every table of our entities, so each test starts from the same state.
 // The migrations table is left alone: the schema stays as globalSetup built it.
+// Redis is emptied too (the TEST database only, number 1): counters must not leak between tests.
 export async function resetDatabase(app: INestApplication): Promise<void> {
+  await app.get<Redis>(REDIS).flushdb();
   const dataSource = app.get(DataSource);
   const tables = dataSource.entityMetadatas.map((meta) => `"${meta.tableName}"`).join(', ');
   await dataSource.query(`TRUNCATE ${tables} RESTART IDENTITY CASCADE`);

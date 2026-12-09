@@ -11,6 +11,7 @@ import { NearbyClubsQueryDto } from './dto/nearby-clubs-query.dto';
 import { UpdateClubDto } from './dto/update-club.dto';
 import { Club } from './entities/club.entity';
 import geolib from 'geolib';
+import { ScheduleCache } from './schedule-cache';
 
 // A club together with its distance from the searched point, in kilometers.
 export type NearbyClub = Club & { distanceKm: number };
@@ -21,6 +22,7 @@ export class ClubsService {
     @InjectRepository(Club)
     private readonly clubsRepository: Repository<Club>,
     private readonly audit: AuditService,
+    private readonly scheduleCache: ScheduleCache,
   ) {}
 
   async findAll({ page, limit }: PaginationQueryDto): Promise<PaginatedResponse<Club>> {
@@ -53,6 +55,9 @@ export class ClubsService {
     this.clubsRepository.merge(club, dto);
     const saved = await this.clubsRepository.save(club);
     await this.audit.record(actor.id, AuditAction.ClubUpdate, club.id);
+
+    await this.scheduleCache.forget(id);
+
     return saved;
   }
 
@@ -62,6 +67,7 @@ export class ClubsService {
   async remove(actor: Actor, id: string): Promise<void> {
     const club = await this.findById(id);
     await this.clubsRepository.delete(club.id);
+    await this.scheduleCache.forget(id);
     await this.audit.record(actor.id, AuditAction.ClubDelete, id);
   }
 

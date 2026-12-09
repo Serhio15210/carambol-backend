@@ -6,4 +6,13 @@ import { UserRole } from '@/modules/users/types/user-role.enum';
 export type JwtPayload = {
   sub: string;
   role: UserRole;
+  // JWT ID: a unique id of this token, so that one token can be revoked (lesson 22). Missing in
+  // tokens issued before lesson 22; those simply live until they expire.
+  jti?: string;
+  // When the token was issued, in MILLISECONDS (lesson 22, logout-all). The standard iat below is in
+  // seconds: a login in the same second right after logout-all would look "older" than the cut-off.
+  iatMs?: number;
+  // Set by the JWT library when signing: issued at / expires at, in SECONDS since 1970.
+  iat?: number;
+  exp?: number;
 };

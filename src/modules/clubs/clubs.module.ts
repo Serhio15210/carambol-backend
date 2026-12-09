@@ -18,6 +18,7 @@ import { Club } from './entities/club.entity';
 import { Room } from './entities/room.entity';
 import { RoomsController } from './rooms.controller';
 import { RoomsService } from './rooms.service';
+import { ScheduleCache } from './schedule-cache';
 
 // Dependencies point one way: Clubs -> Users (to check that a person exists). Users knows nothing
 // about clubs, so there is no import cycle (lesson 10).
@@ -36,7 +37,7 @@ import { RoomsService } from './rooms.service';
     ClubScheduleController,
     AdminClubScheduleController,
   ],
-  providers: [ClubsService, RoomsService, ClubStaffService, ClubScheduleService],
+  providers: [ClubsService, RoomsService, ClubStaffService, ClubScheduleService, ScheduleCache],
   // Tables will import ClubsModule (a table needs its room and club), never the other way round.
   // Orders (lesson 17) will use ClubScheduleService to ask whether a club is open.
   exports: [ClubsService, RoomsService, ClubScheduleService, ClubStaffService],

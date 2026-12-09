@@ -6,4 +6,7 @@ export type RequestUser = {
   role: UserRole;
   // A blocked user is still authenticated; BlockedUserGuard decides what they may call.
   isBlocked: boolean;
+  // The access token of THIS request (lesson 22: logout revokes it). Absent for old tokens without jti.
+  tokenId?: string;
+  tokenExpiresAt?: number;
 };

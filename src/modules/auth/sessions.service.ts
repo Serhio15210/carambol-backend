@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -80,7 +80,12 @@ export class SessionsService {
   }
 
   private signAccessToken(user: User): Promise<string> {
-    const payload: JwtPayload = { sub: user.id, role: user.role };
+    const payload: JwtPayload = {
+      sub: user.id,
+      role: user.role,
+      jti: randomUUID(),
+      iatMs: Date.now(),
+    };
     return this.jwtService.signAsync(payload);
   }
 

@@ -12,10 +12,10 @@ describe('App wiring (e2e)', () => {
     await app.close(); // closes the database pool, otherwise Jest never exits
   });
 
-  it('GET /api/health is version-neutral and sees the database', async () => {
+  it('GET /api/health is version-neutral and sees the database and Redis', async () => {
     const res = await api(app).get('/api/health').expect(200);
 
-    expect(res.body).toMatchObject({ status: 'ok', database: 'up' });
+    expect(res.body).toMatchObject({ status: 'ok', database: 'up', redis: 'up' });
   });
 
   it('serves feature routes under /api/v1, like production', async () => {

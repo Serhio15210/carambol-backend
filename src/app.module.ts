@@ -5,6 +5,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { configuration } from '@/config/configuration';
 import { validateEnv } from '@/config/env.validation';
 import { DatabaseModule } from '@/database/database.module';
+import { RedisModule } from '@/database/redis.module';
 import { AllExceptionsFilter } from '@/common/filters/all-exceptions.filter';
 import { HealthModule } from '@/modules/health/health.module';
 import { UsersModule } from '@/modules/users/users.module';
@@ -26,6 +27,7 @@ import { ReportsModule } from '@/modules/reports/reports.module';
       validate: validateEnv,
     }),
     DatabaseModule,
+    RedisModule,
     // Starts the timers of every @Cron method in the application.
     ScheduleModule.forRoot(),
     HealthModule,

@@ -9,6 +9,10 @@ export type AppConfig = {
   database: {
     url: string;
   };
+  redis: {
+    // Only data we can afford to lose lives here: counters, cache, revoked tokens.
+    url: string;
+  };
   jwt: {
     secret: string;
     accessExpiresIn: string;
@@ -40,6 +44,9 @@ export const configuration = (): AppConfig => ({
   },
   database: {
     url: process.env.DATABASE_URL ?? '',
+  },
+  redis: {
+    url: process.env.REDIS_URL ?? 'redis://localhost:6379',
   },
   jwt: {
     secret: process.env.JWT_SECRET ?? '',

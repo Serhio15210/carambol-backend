@@ -5,6 +5,8 @@ import { UserRole } from '@/modules/users/types/user-role.enum';
 import { UsersService } from '@/modules/users/users.service';
 import { AuthService } from './auth.service';
 import { SessionsService } from './sessions.service';
+import { LoginAttemptsService } from './login-attempts.service';
+import { TooManyRequestsException } from '@/common/exceptions/too-many-requests.exception';
 
 const metadata = { ip: '127.0.0.1', userAgent: 'jest' };
 const tokens = { accessToken: 'access-token', refreshToken: 'refresh-token' };
@@ -12,6 +14,7 @@ const tokens = { accessToken: 'access-token', refreshToken: 'refresh-token' };
 describe('AuthService.login', () => {
   const findByLoginWithPassword = jest.fn();
   const createSession = jest.fn();
+  const attempts = { assertNotLocked: jest.fn(), recordFailure: jest.fn(), reset: jest.fn() };
   let service: AuthService;
   let user: User;
 
@@ -39,6 +42,7 @@ describe('AuthService.login', () => {
     service = new AuthService(
       { findByLoginWithPassword } as unknown as UsersService,
       { createSession } as unknown as SessionsService,
+      attempts as unknown as LoginAttemptsService,
     );
   });
 
@@ -108,5 +112,54 @@ describe('AuthService.login', () => {
 
     expect(result.user.blockedAt).toBeInstanceOf(Date);
     expect(createSession).toHaveBeenCalled();
+  });
+
+  describe('step 2b-1: the failure counter', () => {
+    it('a locked login is refused BEFORE the password is checked', async () => {
+      attempts.assertNotLocked.mockRejectedValue(new TooManyRequestsException('locked', 600));
+
+      await expect(
+        service.login({ login: 'ivan@example.com', password: 'password123' }, metadata),
+      ).rejects.toBeInstanceOf(TooManyRequestsException);
+
+      expect(findByLoginWithPassword).not.toHaveBeenCalled(); // no user lookup, no bcrypt
+      expect(createSession).not.toHaveBeenCalled();
+    });
+
+    it('a wrong password counts one failure for the normalized login and the IP', async () => {
+      await expect(
+        service.login({ login: '  IVAN@example.com ', password: 'wrong' }, metadata),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(attempts.assertNotLocked).toHaveBeenCalledWith('ivan@example.com', '127.0.0.1');
+      expect(attempts.recordFailure).toHaveBeenCalledWith('ivan@example.com', '127.0.0.1');
+      expect(attempts.reset).not.toHaveBeenCalled();
+    });
+
+    it('an unknown login counts a failure too (a bot guessing logins is limited as well)', async () => {
+      findByLoginWithPassword.mockResolvedValue(null);
+
+      await expect(
+        service.login({ login: 'nobody', password: 'x' }, metadata),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(attempts.recordFailure).toHaveBeenCalledWith('nobody', '127.0.0.1');
+    });
+
+    it('a successful login forgets the failures and counts nothing', async () => {
+      await service.login({ login: 'ivan@example.com', password: 'password123' }, metadata);
+
+      expect(attempts.reset).toHaveBeenCalledWith('ivan@example.com', '127.0.0.1');
+      expect(attempts.recordFailure).not.toHaveBeenCalled();
+    });
+
+    it("no IP known: the key uses 'unknown'", async () => {
+      await service.login(
+        { login: 'ivan@example.com', password: 'password123' },
+        { ip: null, userAgent: null },
+      );
+
+      expect(attempts.assertNotLocked).toHaveBeenCalledWith('ivan@example.com', 'unknown');
+    });
   });
 });

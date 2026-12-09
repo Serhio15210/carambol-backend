@@ -10,6 +10,7 @@ import { AllowBlocked } from './decorators/allow-blocked.decorator';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { RequestUser } from './types/request-user.type';
 import { SessionMetadata } from './types/auth-response.type';
+import { TokenDenylistService } from './token-denylist.service';
 
 // Сравни с Express:
 //   router.post('/auth/login', (req, res) => { ... })
@@ -21,6 +22,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly sessionsService: SessionsService,
+    private readonly denylist: TokenDenylistService,
   ) {}
 
   // POST /api/auth/register
@@ -45,11 +47,18 @@ export class AuthController {
     return this.sessionsService.refresh(body.refreshToken);
   }
 
-  // POST /api/auth/logout    body: { refreshToken } — выйти на этом устройстве
+  // POST /api/v1/auth/logout   Authorization: Bearer <access>, body: { refreshToken }
+  // Log out on this device: the refresh session is deleted AND this access token is revoked at once
+  // (lesson 22), instead of living on until it expires.
+  @Auth()
+  @AllowBlocked()
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
-  logout(@Body() body: RefreshTokenDto) {
-    return this.sessionsService.revoke(body.refreshToken);
+  async logout(@Body() body: RefreshTokenDto, @CurrentUser() user: RequestUser): Promise<void> {
+    await this.sessionsService.revoke(body.refreshToken);
+    if (user.tokenId && user.tokenExpiresAt) {
+      await this.denylist.revoke(user.tokenId, user.tokenExpiresAt);
+    }
   }
 
   // POST /api/auth/logout-all — выйти на всех устройствах (нужен access-токен)
@@ -57,8 +66,9 @@ export class AuthController {
   @AllowBlocked()
   @Post('logout-all')
   @HttpCode(HttpStatus.NO_CONTENT)
-  logoutAll(@CurrentUser() user: RequestUser) {
-    return this.sessionsService.revokeAllForUser(user.id);
+  async logoutAll(@CurrentUser() user: RequestUser): Promise<void> {
+    await this.sessionsService.revokeAllForUser(user.id);
+    await this.denylist.revokeAllForUser(user.id); // every access token issued until now (lesson 22)
   }
 
   private toMetadata(ip: string, userAgent?: string): SessionMetadata {

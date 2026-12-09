@@ -1,4 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
+import { Redis } from 'ioredis';
 import { Repository } from 'typeorm';
 import { AuditService } from '@/modules/audit/audit.service';
 import { AuditAction } from '@/modules/audit/types/audit-action.enum';
@@ -6,6 +7,7 @@ import { Actor } from '@/modules/users/users.service';
 import { UserRole } from '@/modules/users/types/user-role.enum';
 import { ClubScheduleService } from './club-schedule.service';
 import { ClubsService } from './clubs.service';
+import { ScheduleCache } from './schedule-cache';
 import { ClubOpeningHours } from './entities/club-opening-hours.entity';
 import { ClubScheduleException } from './entities/club-schedule-exception.entity';
 
@@ -71,6 +73,14 @@ describe('ClubScheduleService', () => {
       exceptions as unknown as Repository<ClubScheduleException>,
       clubs as unknown as ClubsService,
       { record } as unknown as AuditService,
+      // A cache that never remembers anything: these tests are about the database logic; the cache
+      // itself is tested against a real Redis in test/schedule-cache.e2e-spec.ts.
+      {
+        get: () => Promise.resolve(null),
+        set: () => Promise.resolve('OK'),
+        del: () => Promise.resolve(0),
+      } as unknown as Redis,
+      { forget: () => Promise.resolve() } as unknown as ScheduleCache,
     );
   });
 

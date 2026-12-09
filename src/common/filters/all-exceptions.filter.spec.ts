@@ -1,14 +1,16 @@
 import { ArgumentsHost, BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { QueryFailedError } from 'typeorm';
+import { TooManyRequestsException } from '@/common/exceptions/too-many-requests.exception';
 import { AllExceptionsFilter } from './all-exceptions.filter';
 
 const run = (exception: unknown) => {
   const json = jest.fn();
   const status = jest.fn().mockReturnValue({ json });
+  const setHeader = jest.fn();
   const host = {
     switchToHttp: () => ({
       getRequest: () => ({ method: 'POST', url: '/api/x' }),
-      getResponse: () => ({ status }),
+      getResponse: () => ({ status, setHeader }),
     }),
   } as unknown as ArgumentsHost;
 
@@ -17,6 +19,7 @@ const run = (exception: unknown) => {
   return {
     status: status.mock.calls[0][0] as number,
     body: json.mock.calls[0][0] as Record<string, unknown>,
+    headers: Object.fromEntries(setHeader.mock.calls as [string, string][]),
   };
 };
 
@@ -26,6 +29,15 @@ describe('AllExceptionsFilter', () => {
     expect(status).toBe(400);
     expect(body.message).toEqual(['email must be an email', 'too short']);
     expect(body.error).toBe('Bad Request');
+  });
+
+  it('a 429 carries Retry-After in seconds; other errors do not', () => {
+    const locked = run(new TooManyRequestsException('Too many attempts', 840));
+    expect(locked.status).toBe(429);
+    expect(locked.headers).toEqual({ 'Retry-After': '840' });
+    expect(locked.body.message).toEqual(['Too many attempts']);
+
+    expect(run(new NotFoundException('x')).headers).toEqual({});
   });
 
   it('wraps a plain string message into an array', () => {
