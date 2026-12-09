@@ -42,6 +42,13 @@ export class ReportsController {
 
   // GET /api/v1/admin/clubs/:clubId/reports/tables?from=2030-01-07&to=2030-01-09
   // -> [{ number: 1, hours: 3, sharePercent: 40, place: 1 }, ...] (idle tables included with 0)
+  // GET /api/v1/admin/clubs/:clubId/reports/memberships?from=2030-01-07&to=2030-01-09 (lesson 22b)
+  // -> [{ day: '2030-01-07', revenueCents: 3000, invoices: 1 }, ...]: the money of paid membership invoices
+  @Get('memberships')
+  memberships(@Param('clubId', ParseUUIDPipe) clubId: string, @Query() query: RevenueQueryDto) {
+    return this.reports.membershipRevenueByDay(clubId, query.from, query.to);
+  }
+
   @Get('tables')
   tables(@Param('clubId', ParseUUIDPipe) clubId: string, @Query() query: RevenueQueryDto) {
     return this.reports.tableLoad(clubId, query.from, query.to);

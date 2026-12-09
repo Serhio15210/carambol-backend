@@ -51,6 +51,15 @@ export class MembershipPlan {
   @Column({ type: 'timestamptz', nullable: true })
   archivedAt: Date | null;
 
+  // Lesson 22b: the version that took this one's place after a price change (archived + replacedById).
+  // It is also the mark a retry resumes from: "already replaced, only the subscribers are left to move".
+  @Column({ type: 'uuid', nullable: true })
+  replacedById: string | null;
+
+  @ManyToOne(() => MembershipPlan, { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'replacedById' })
+  replacedBy: MembershipPlan | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

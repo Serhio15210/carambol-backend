@@ -12,6 +12,19 @@ export type PaymentEvent = {
   subscriptionId: string | null;
   // client_reference_id of a checkout session: the id of OUR row the page was made for.
   referenceId: string | null;
+  // invoice.paid only: the money that came and what it paid for (lesson 22b). A paid invoice never
+  // changes, so unlike a subscription it is safe to take it from the (signed) event body.
+  paidInvoice: PaidInvoice | null;
+};
+
+export type PaidInvoice = {
+  id: string;
+  amountCents: number;
+  // The Stripe Price of the (first) invoice line: tells which plan VERSION was paid for.
+  priceId: string | null;
+  periodStart: Date;
+  periodEnd: Date;
+  paidAt: Date;
 };
 
 // A subscription as Stripe has it RIGHT NOW (read again on every event: events can come late or twice).
@@ -65,6 +78,9 @@ export interface PaymentGateway {
   // Stops the renewals: the subscription stays active until the paid period ends, then Stripe ends it
   // and sends customer.subscription.deleted. Asking twice is harmless.
   cancelSubscriptionAtPeriodEnd(subscriptionId: string): Promise<void>;
+  // Lesson 22b: the subscription is charged by another Price from its NEXT period on (no proration).
+  // Safe to repeat: setting the same price again changes nothing.
+  changeSubscriptionPrice(subscriptionId: string, priceId: string): Promise<void>;
 
   // Reads the current state of a subscription. Throws when Stripe is unreachable (the webhook answers
   // 500 and Stripe delivers the event again).

@@ -26,11 +26,17 @@ export class FakePaymentGateway implements PaymentGateway {
   failCheckout = false;
   planPrices: (PlanPriceInput & { priceId: string })[] = [];
   failPlanPrice = false;
+  // Runs while "Stripe" is answering createPlanPrice: lets a test change our data in that gap.
+  whilePlanPrice: (() => Promise<unknown>) | null = null;
   // What "Stripe" says about each subscription right now; a test sets it before sending an event.
   subscriptions = new Map<string, SubscriptionSnapshot>();
   failRetrieve = false;
   cancelledSubscriptions: string[] = [];
   failCancelSubscription = false;
+  // Fail only for these subscriptions (Stripe breaking in the middle of a loop over many of them).
+  failCancelSubscriptionIds = new Set<string>();
+  priceChanges: { subscriptionId: string; priceId: string }[] = [];
+  failChangePriceIds = new Set<string>();
 
   // Like the real Stripe: a key first used to create a payment cannot be reused for a refund
   // (Stripe answers "Keys for idempotent requests can only be used for the same endpoint...").
@@ -62,10 +68,14 @@ export class FakePaymentGateway implements PaymentGateway {
     this.failCheckout = false;
     this.planPrices = [];
     this.failPlanPrice = false;
+    this.whilePlanPrice = null;
     this.subscriptions = new Map();
     this.failRetrieve = false;
     this.cancelledSubscriptions = [];
     this.failCancelSubscription = false;
+    this.failCancelSubscriptionIds = new Set();
+    this.priceChanges = [];
+    this.failChangePriceIds = new Set();
     this.keyEndpoints = new Map();
   }
 
@@ -99,8 +109,9 @@ export class FakePaymentGateway implements PaymentGateway {
     return Promise.resolve();
   }
 
-  createPlanPrice(input: PlanPriceInput): Promise<{ priceId: string }> {
+  async createPlanPrice(input: PlanPriceInput): Promise<{ priceId: string }> {
     if (this.failPlanPrice) return Promise.reject(new Error('Stripe is down'));
+    if (this.whilePlanPrice) await this.whilePlanPrice();
     const keyError = this.keyError(input.idempotencyKey, '/v1/prices');
     if (keyError) return Promise.reject(keyError);
     const same = this.planPrices.find((p) => p.idempotencyKey === input.idempotencyKey);
@@ -123,7 +134,9 @@ export class FakePaymentGateway implements PaymentGateway {
   }
 
   cancelSubscriptionAtPeriodEnd(subscriptionId: string): Promise<void> {
-    if (this.failCancelSubscription) return Promise.reject(new Error('Stripe is down'));
+    if (this.failCancelSubscription || this.failCancelSubscriptionIds.has(subscriptionId)) {
+      return Promise.reject(new Error('Stripe is down'));
+    }
     this.cancelledSubscriptions.push(subscriptionId);
     return Promise.resolve();
   }
@@ -133,6 +146,14 @@ export class FakePaymentGateway implements PaymentGateway {
     const sub = this.subscriptions.get(subscriptionId);
     if (!sub) return Promise.reject(new Error(`No such subscription: '${subscriptionId}'`));
     return Promise.resolve(sub);
+  }
+
+  changeSubscriptionPrice(subscriptionId: string, priceId: string) {
+    if (this.failChangePriceIds.has(subscriptionId)) {
+      return Promise.reject(new Error('Stripe is down'));
+    }
+    this.priceChanges.push({ subscriptionId, priceId });
+    return Promise.resolve();
   }
 
   verifyWebhook(rawBody: Buffer, signature: string | undefined) {
@@ -161,4 +182,36 @@ export function signedEvent(
     secret: TEST_WEBHOOK_SECRET,
   });
   return { body, signature, eventId };
+}
+
+// The data.object of an invoice.paid event for a subscription, the way Stripe sends it (lesson 22b).
+export function paidInvoiceObject(invoice: {
+  id: string;
+  subscriptionId: string;
+  priceId: string;
+  amountCents: number;
+  periodStart: Date;
+  periodEnd: Date;
+  paidAt?: Date;
+}): object {
+  const unix = (date: Date) => Math.floor(date.getTime() / 1000);
+  return {
+    id: invoice.id,
+    object: 'invoice',
+    amount_paid: invoice.amountCents,
+    status_transitions: { paid_at: unix(invoice.paidAt ?? invoice.periodStart) },
+    parent: {
+      type: 'subscription_details',
+      subscription_details: { subscription: invoice.subscriptionId },
+    },
+    lines: {
+      object: 'list',
+      data: [
+        {
+          pricing: { type: 'price_details', price_details: { price: invoice.priceId } },
+          period: { start: unix(invoice.periodStart), end: unix(invoice.periodEnd) },
+        },
+      ],
+    },
+  };
 }

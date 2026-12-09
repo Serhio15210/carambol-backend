@@ -83,7 +83,7 @@ export class OrdersService {
     const { clubId, hourlyRateCents } = await this.assertBookable(request, now);
     // A member pays less. One price for everything below: the minimum check, the payment and the
     // order rows (a refund later returns exactly this amount).
-    const discount = await this.memberships.discountPercentFor(userId, clubId);
+    const discount = await this.memberships.discountPercentFor(userId, clubId, now);
     const price = applyDiscount(
       priceCents(hourlyRateCents, request.startsAt, request.endsAt),
       discount,

@@ -13,6 +13,7 @@ import { Auth } from '@/modules/auth/decorators/auth.decorator';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import { RequestUser } from '@/modules/auth/types/request-user.type';
 import { CreateMembershipPlanDto } from './dto/create-membership-plan.dto';
+import { ReplaceMembershipPlanDto } from './dto/replace-membership-plan.dto';
 import { MembershipPlansService } from './membership-plans.service';
 
 // The plans of one club. @Auth() only says "logged in": WHO may manage THIS club's plans depends on
@@ -50,5 +51,19 @@ export class MembershipPlansController {
     @Param('planId', ParseUUIDPipe) planId: string,
   ) {
     return this.plansService.archive(user, clubId, planId);
+  }
+
+  // POST /api/v1/clubs/:clubId/membership-plans/:planId/replace  { priceCents, discountPercent } -> 201
+  // A new price = a new plan VERSION (a Stripe Price never changes); the old one is archived and its
+  // subscribers move to the new price from their next period. After a 503 the SAME request resumes.
+  @Auth()
+  @Post(':planId/replace')
+  replace(
+    @CurrentUser() user: RequestUser,
+    @Param('clubId', ParseUUIDPipe) clubId: string,
+    @Param('planId', ParseUUIDPipe) planId: string,
+    @Body() dto: ReplaceMembershipPlanDto,
+  ) {
+    return this.plansService.replace(user, clubId, planId, dto);
   }
 }

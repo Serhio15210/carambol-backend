@@ -25,7 +25,47 @@ describe('StripePaymentGateway.verifyWebhook', () => {
       paymentIntentId: 'pi_1',
       subscriptionId: null,
       referenceId: null,
+      paidInvoice: null,
     });
+  });
+
+  it('invoice.paid: takes the paid amount, the Price of the line, its period and the paid time', () => {
+    const paid = event('invoice.paid', {
+      id: 'in_1',
+      object: 'invoice',
+      amount_paid: 3000,
+      status_transitions: { paid_at: 1_893_456_000 },
+      parent: { type: 'subscription_details', subscription_details: { subscription: 'sub_1' } },
+      lines: {
+        object: 'list',
+        data: [
+          {
+            pricing: {
+              type: 'price_details',
+              price_details: { price: 'price_v1', product: 'prod_1' },
+            },
+            period: { start: 1_893_456_000, end: 1_896_134_400 },
+          },
+        ],
+      },
+    });
+
+    expect(verify(paid, sign(paid)).paidInvoice).toEqual({
+      id: 'in_1',
+      amountCents: 3000,
+      priceId: 'price_v1',
+      periodStart: new Date('2030-01-01T00:00:00Z'),
+      periodEnd: new Date('2030-02-01T00:00:00Z'),
+      paidAt: new Date('2030-01-01T00:00:00Z'),
+    });
+  });
+
+  it('no paidInvoice for an incomplete invoice or another event type (nothing made up)', () => {
+    const noLines = event('invoice.paid', { id: 'in_1', object: 'invoice', amount_paid: 3000 });
+    const failed = event('invoice.payment_failed', { id: 'in_2', object: 'invoice' });
+
+    expect(verify(noLines, sign(noLines)).paidInvoice).toBeNull();
+    expect(verify(failed, sign(failed)).paidInvoice).toBeNull();
   });
 
   it('reads our id (client_reference_id) from a checkout session event only', () => {
