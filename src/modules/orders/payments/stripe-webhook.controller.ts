@@ -57,6 +57,14 @@ export class StripeWebhookController {
     if (event.subscriptionId) {
       const result = await this.memberships.syncFromStripe(event.subscriptionId);
       this.logger.log(`${event.id} ${event.type} ${event.subscriptionId}: ${result}`);
+      // The money of a paid period (lesson 22b), after the sync: the membership now knows the subscription.
+      if (event.paidInvoice && result === 'synced') {
+        const recorded = await this.memberships.recordInvoice(
+          event.subscriptionId,
+          event.paidInvoice,
+        );
+        this.logger.log(`${event.id} invoice ${event.paidInvoice.id}: ${recorded}`);
+      }
     }
     // An abandoned checkout page: nobody paid, so the pending membership must stop blocking a new
     // purchase. Our ids are uuids; anything else is not ours (and would make PostgreSQL throw).

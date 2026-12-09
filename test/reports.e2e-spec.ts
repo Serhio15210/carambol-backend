@@ -1,5 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
+import { MembershipInvoice } from '@/modules/memberships/entities/membership-invoice.entity';
+import { Membership } from '@/modules/memberships/entities/membership.entity';
+import { MembershipStatus } from '@/modules/memberships/types/membership-status.enum';
 import { Order } from '@/modules/orders/entities/order.entity';
 import { OrderStatus } from '@/modules/orders/types/order-status.enum';
 import {
@@ -321,6 +324,75 @@ describe('Reports: revenue by day (e2e)', () => {
       const clubId = await seedKyiv();
       await revenue(clubId, '2030-01-07', '2030-01-09', player).expect(403);
       await revenue(clubId, '2030-01-07', '2030-01-09', null).expect(401);
+    });
+  });
+  describe('lesson 22b step 2e: membership revenue by local day', () => {
+    const report = (clubId: string, from: string, to: string, token: string | null = admin) => {
+      const req = api(app)
+        .get(`/api/v1/admin/clubs/${clubId}/reports/memberships`)
+        .query({ from, to });
+      return token ? req.set('Authorization', `Bearer ${token}`) : req;
+    };
+    let invoiceNo = 0;
+    // A membership of the user in the club (null: bought before plans had clubs) and its paid invoices.
+    const memberOf = (clubId: string | null) =>
+      app
+        .get(DataSource)
+        .getRepository(Membership)
+        .save({ userId, clubId, status: MembershipStatus.ACTIVE });
+    const paid = (membershipId: string, paidAt: string, amountCents: number) => {
+      invoiceNo += 1;
+      return app
+        .get(DataSource)
+        .getRepository(MembershipInvoice)
+        .save({
+          stripeInvoiceId: `in_${invoiceNo}`,
+          membershipId,
+          amountCents,
+          periodStart: new Date(paidAt),
+          periodEnd: new Date(new Date(paidAt).getTime() + 30 * 24 * 3600 * 1000),
+          paidAt: new Date(paidAt),
+        });
+    };
+
+    it('the money per LOCAL day of the club (22:30Z in January is the next day in Kyiv)', async () => {
+      const { clubId } = await clubWithTables('Carambol', 1);
+      const a = await memberOf(clubId);
+      await paid(a.id, '2030-01-07T10:00Z', 3000);
+      await paid(a.id, '2030-01-07T12:00Z', 4000); // another invoice the same day
+      await paid(a.id, '2030-01-07T22:30Z', 5000); // 00:30 on the 8th in Kyiv
+      await paid(a.id, '2030-01-09T10:00Z', 0); // a 100% coupon: an invoice, no money
+
+      const res = await report(clubId, '2030-01-07', '2030-01-09').expect(200);
+
+      expect(res.body).toEqual([
+        { day: '2030-01-07', revenueCents: 7000, invoices: 2 },
+        { day: '2030-01-08', revenueCents: 5000, invoices: 1 },
+        { day: '2030-01-09', revenueCents: 0, invoices: 1 },
+      ]);
+    });
+
+    it('both ends included; other clubs and memberships without a club are not counted', async () => {
+      const { clubId } = await clubWithTables('Carambol', 1);
+      const other = await clubWithTables('Other club', 1);
+      const own = await memberOf(clubId); // one live membership per user and club
+      await paid(own.id, '2030-01-08T10:00Z', 3000);
+      await paid((await memberOf(other.clubId)).id, '2030-01-08T10:00Z', 9999);
+      await paid((await memberOf(null)).id, '2030-01-08T10:00Z', 8888);
+      await paid(own.id, '2030-01-10T10:00Z', 1000); // after the period
+
+      const res = await report(clubId, '2030-01-08', '2030-01-08').expect(200);
+
+      expect(res.body).toEqual([{ day: '2030-01-08', revenueCents: 3000, invoices: 1 }]);
+    });
+
+    it('a period without invoices is []; unknown club 404, from after to 400, player 403', async () => {
+      const { clubId } = await clubWithTables('Carambol', 1);
+
+      await report(clubId, '2031-01-01', '2031-01-31').expect(200, []);
+      await report('00000000-0000-4000-8000-000000000000', '2030-01-07', '2030-01-09').expect(404);
+      await report(clubId, '2030-01-09', '2030-01-07').expect(400);
+      await report(clubId, '2030-01-07', '2030-01-09', player).expect(403);
     });
   });
 });

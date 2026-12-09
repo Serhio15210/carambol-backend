@@ -1,6 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
+import { MembershipInvoice } from '@/modules/memberships/entities/membership-invoice.entity';
 import { MembershipPlan } from '@/modules/memberships/entities/membership-plan.entity';
+import { MembershipsService } from '@/modules/memberships/memberships.service';
 import { Membership } from '@/modules/memberships/entities/membership.entity';
 import { MembershipStatus } from '@/modules/memberships/types/membership-status.enum';
 import { OrdersService } from '@/modules/orders/orders.service';
@@ -251,6 +253,178 @@ describe('Memberships: the discount on bookings (e2e)', () => {
       const body = (await book([table]).expect(201)).body as BookingBody;
 
       expect(body.orders[0].priceCents).toBe(2000);
+    });
+  });
+  describe('lesson 22b step 2c: the discount of the plan version that was PAID', () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    let invoices: Repository<MembershipInvoice>;
+    let table: string;
+    let oldGold: MembershipPlan; // v1: 25%, archived
+    let newGold: MembershipPlan; // v2: 20%, on sale
+
+    beforeEach(async () => {
+      invoices = app.get(DataSource).getRepository(MembershipInvoice);
+      [table] = await clubWithTables(1000); // 2 hours = 2000 without a discount
+      oldGold = await plans.save({
+        clubId: lastClubId,
+        name: 'Gold',
+        priceCents: 3000,
+        discountPercent: 25,
+        stripePriceId: 'price_v1',
+        archivedAt: new Date(),
+      });
+      newGold = await plans.save({
+        clubId: lastClubId,
+        name: 'Gold',
+        priceCents: 4000,
+        discountPercent: 20,
+        stripePriceId: 'price_v2',
+      });
+    });
+
+    // An ACTIVE membership already moved to v2 (the price change of step 2d happened).
+    const movedToNewPrice = (status = MembershipStatus.ACTIVE) =>
+      memberships.save(
+        memberships.create({
+          userId: player.user.id,
+          status,
+          planId: newGold.id,
+          clubId: lastClubId,
+        }),
+      );
+
+    const invoice = (
+      membershipId: string,
+      plan: MembershipPlan | null,
+      periodStart: Date,
+      periodEnd: Date,
+      id = `in_${periodStart.getTime()}`,
+    ) =>
+      invoices.save({
+        stripeInvoiceId: id,
+        membershipId,
+        planId: plan?.id ?? null,
+        amountCents: plan?.priceCents ?? 3000,
+        periodStart,
+        periodEnd,
+        paidAt: periodStart,
+      });
+
+    it('paid at the OLD price for this month: the old 25% until the renewal', async () => {
+      const member = await movedToNewPrice();
+      await invoice(
+        member.id,
+        oldGold,
+        new Date(Date.now() - 10 * DAY),
+        new Date(Date.now() + 20 * DAY),
+      );
+
+      const body = (await book([table]).expect(201)).body as BookingBody;
+
+      expect(body.orders[0].priceCents).toBe(1500); // 25% off, not 20%
+    });
+
+    it('the renewal at the new price is paid: from now on the new 20%', async () => {
+      const member = await movedToNewPrice();
+      await invoice(
+        member.id,
+        oldGold,
+        new Date(Date.now() - 40 * DAY),
+        new Date(Date.now() - 10 * DAY),
+      );
+      await invoice(
+        member.id,
+        newGold,
+        new Date(Date.now() - 10 * DAY),
+        new Date(Date.now() + 20 * DAY),
+      );
+
+      const body = (await book([table]).expect(201)).body as BookingBody;
+
+      expect(body.orders[0].priceCents).toBe(1600);
+    });
+
+    it('only an old invoice, none for this period yet (the webhook is late): the membership plan', async () => {
+      const member = await movedToNewPrice();
+      await invoice(
+        member.id,
+        oldGold,
+        new Date(Date.now() - 40 * DAY),
+        new Date(Date.now() - 10 * DAY),
+      );
+
+      const body = (await book([table]).expect(201)).body as BookingBody;
+
+      expect(body.orders[0].priceCents).toBe(1600); // v2 of the membership, not the old invoice
+    });
+
+    it('the invoice of this period paid a Price that is none of our plans: the membership plan', async () => {
+      const member = await movedToNewPrice();
+      await invoice(
+        member.id,
+        null,
+        new Date(Date.now() - 10 * DAY),
+        new Date(Date.now() + 20 * DAY),
+      );
+
+      const body = (await book([table]).expect(201)).body as BookingBody;
+
+      expect(body.orders[0].priceCents).toBe(1600);
+    });
+
+    it('past_due: no discount even with a paid invoice for this period', async () => {
+      const member = await movedToNewPrice(MembershipStatus.PAST_DUE);
+      await invoice(
+        member.id,
+        oldGold,
+        new Date(Date.now() - 10 * DAY),
+        new Date(Date.now() + 20 * DAY),
+      );
+
+      const body = (await book([table]).expect(201)).body as BookingBody;
+
+      expect(body.orders[0].priceCents).toBe(2000);
+    });
+
+    it('the period is half-open: at periodStart the invoice counts, at periodEnd it does not', async () => {
+      const member = await movedToNewPrice();
+      const start = new Date('2030-01-01T00:00:00Z');
+      const end = new Date('2030-02-01T00:00:00Z');
+      await invoice(member.id, oldGold, start, end);
+      const service = app.get(MembershipsService);
+
+      expect(await service.discountPercentFor(player.user.id, lastClubId, start)).toBe(25);
+      expect(
+        await service.discountPercentFor(player.user.id, lastClubId, new Date(end.getTime() - 1)),
+      ).toBe(25);
+      expect(await service.discountPercentFor(player.user.id, lastClubId, end)).toBe(20); // the next period
+    });
+
+    it("another user's invoice in the same club does not lend its discount", async () => {
+      await movedToNewPrice();
+      const other = await registerUser(app, {
+        userName: 'player2',
+        email: 'player2@example.com',
+        phone: '+380671110002',
+      });
+      const stranger = await memberships.save(
+        memberships.create({
+          userId: other.user.id,
+          status: MembershipStatus.ACTIVE,
+          planId: oldGold.id,
+          clubId: lastClubId,
+        }),
+      );
+      await invoice(
+        stranger.id,
+        oldGold,
+        new Date(Date.now() - 10 * DAY),
+        new Date(Date.now() + 20 * DAY),
+      );
+
+      const body = (await book([table]).expect(201)).body as BookingBody;
+
+      expect(body.orders[0].priceCents).toBe(1600);
     });
   });
 });

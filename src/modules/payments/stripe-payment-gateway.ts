@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Stripe from 'stripe';
-import { PaymentEvent, PaymentGateway, SubscriptionSnapshot } from './payment-gateway';
+import { PaymentEvent, PaymentGateway, SubscriptionSnapshot, PaidInvoice } from './payment-gateway';
 
 @Injectable()
 export class StripePaymentGateway implements PaymentGateway {
@@ -106,6 +106,17 @@ export class StripePaymentGateway implements PaymentGateway {
     await this.stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
   }
 
+  async changeSubscriptionPrice(subscriptionId: string, priceId: string): Promise<void> {
+    // The item id is needed: without it Stripe ADDS a second item (two prices charged) instead of
+    // replacing the price of the existing one.
+    const sub = await this.stripe.subscriptions.retrieve(subscriptionId);
+    const item = sub.items.data[0];
+    await this.stripe.subscriptions.update(subscriptionId, {
+      items: [{ id: item.id, price: priceId }],
+      proration_behavior: 'none', // the current, already paid month stays as it was
+    });
+  }
+
   async retrieveSubscription(subscriptionId: string): Promise<SubscriptionSnapshot> {
     const sub = await this.stripe.subscriptions.retrieve(subscriptionId);
     // Since API 2025-03 the billing period lives on the subscription ITEM, not on the subscription.
@@ -161,6 +172,7 @@ export class StripePaymentGateway implements PaymentGateway {
         object.object === 'checkout.session' && typeof object.client_reference_id === 'string'
           ? object.client_reference_id
           : null,
+      paidInvoice: event.type === 'invoice.paid' ? paidInvoiceOf(event.data.object) : null,
     };
   }
 }
@@ -179,4 +191,33 @@ function subscriptionOf(object: {
       ? object.parent?.subscription_details?.subscription
       : object.subscription;
   return typeof link === 'string' ? link : null;
+}
+
+// Stripe times are unix SECONDS.
+const fromUnix = (seconds: number) => new Date(seconds * 1000);
+
+// The fields of a paid invoice we keep. null when the object is not a complete invoice (then nothing is
+// recorded rather than a row with made-up numbers).
+function paidInvoiceOf(object: unknown): PaidInvoice | null {
+  const invoice = object as Partial<Stripe.Invoice>;
+  const line = invoice.lines?.data?.[0];
+  const paidAt = invoice.status_transitions?.paid_at;
+  if (
+    invoice.object !== 'invoice' ||
+    !invoice.id ||
+    typeof invoice.amount_paid !== 'number' ||
+    !line ||
+    !paidAt
+  ) {
+    return null;
+  }
+  const price = line.pricing?.price_details?.price;
+  return {
+    id: invoice.id,
+    amountCents: invoice.amount_paid,
+    priceId: typeof price === 'string' ? price : (price?.id ?? null),
+    periodStart: fromUnix(line.period.start),
+    periodEnd: fromUnix(line.period.end),
+    paidAt: fromUnix(paidAt),
+  };
 }

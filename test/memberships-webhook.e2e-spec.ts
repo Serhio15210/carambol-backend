@@ -3,7 +3,10 @@ import { DataSource, Repository } from 'typeorm';
 import { Membership } from '@/modules/memberships/entities/membership.entity';
 import { MembershipStatus } from '@/modules/memberships/types/membership-status.enum';
 import { SubscriptionSnapshot } from '@/modules/payments/payment-gateway';
-import { FakePaymentGateway, signedEvent } from './utils/fake-payment-gateway';
+import { Club } from '@/modules/clubs/entities/club.entity';
+import { MembershipInvoice } from '@/modules/memberships/entities/membership-invoice.entity';
+import { MembershipPlan } from '@/modules/memberships/entities/membership-plan.entity';
+import { FakePaymentGateway, paidInvoiceObject, signedEvent } from './utils/fake-payment-gateway';
 import { api, createTestApp, registerUser, resetDatabase } from './utils/test-app';
 
 const PAID_UNTIL = new Date('2030-02-01T00:00:00Z');
@@ -224,6 +227,137 @@ describe('Memberships: subscription webhooks (e2e)', () => {
       await expired('order-42-from-another-system').expect(200);
 
       expect((await rowOf(membership.id)).status).toBe(MembershipStatus.PENDING);
+    });
+  });
+  describe('lesson 22b step 2b: a paid invoice becomes a row of membership_invoices', () => {
+    const JAN = new Date('2030-01-01T00:00:00Z');
+    const FEB = new Date('2030-02-01T00:00:00Z');
+    let invoices: Repository<MembershipInvoice>;
+    let oldGold: MembershipPlan;
+    let newGold: MembershipPlan;
+
+    // Gold v1 (3000, 25%) was replaced by Gold v2 (4000, 20%): v1 is archived, v2 is on sale.
+    beforeEach(async () => {
+      const data = app.get(DataSource);
+      invoices = data.getRepository(MembershipInvoice);
+      const plans = data.getRepository(MembershipPlan);
+      const club = await data
+        .getRepository(Club)
+        .save({ name: 'Club', address: 'Kyiv', lat: 50.45, lng: 30.52 });
+      oldGold = await plans.save({
+        clubId: club.id,
+        name: 'Gold',
+        priceCents: 3000,
+        discountPercent: 25,
+        stripePriceId: 'price_v1',
+        archivedAt: new Date(),
+      });
+      newGold = await plans.save({
+        clubId: club.id,
+        name: 'Gold',
+        priceCents: 4000,
+        discountPercent: 20,
+        stripePriceId: 'price_v2',
+      });
+    });
+
+    const paid = (priceId: string, id = 'in_1', eventId?: string) =>
+      send(
+        'invoice.paid',
+        paidInvoiceObject({
+          id,
+          subscriptionId: 'sub_1',
+          priceId,
+          amountCents: 3000,
+          periodStart: JAN,
+          periodEnd: FEB,
+          paidAt: new Date('2030-01-01T00:00:05Z'),
+        }),
+        eventId,
+      );
+
+    it('records the money, the period and the plan VERSION that was paid (an archived one too)', async () => {
+      const membership = await seed();
+      stripeSays(membership.id);
+
+      await paid('price_v1').expect(200);
+
+      const rows = await invoices.find();
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        stripeInvoiceId: 'in_1',
+        membershipId: membership.id,
+        planId: oldGold.id,
+        amountCents: 3000,
+        periodStart: JAN,
+        periodEnd: FEB,
+        paidAt: new Date('2030-01-01T00:00:05Z'),
+      });
+    });
+
+    it('the next month at the new price points at the new version', async () => {
+      const membership = await seed();
+      stripeSays(membership.id);
+
+      await paid('price_v1', 'in_1').expect(200);
+      await paid('price_v2', 'in_2').expect(200);
+
+      const planIds = (await invoices.find({ order: { stripeInvoiceId: 'ASC' } })).map(
+        (row) => row.planId,
+      );
+      expect(planIds).toEqual([oldGold.id, newGold.id]);
+    });
+
+    it('a Price that is none of our plans: the money is still recorded, without a plan', async () => {
+      const membership = await seed();
+      stripeSays(membership.id);
+
+      await paid('price_from_lesson_20').expect(200);
+
+      expect(await invoices.find()).toEqual([
+        expect.objectContaining({ stripeInvoiceId: 'in_1', planId: null, amountCents: 3000 }),
+      ]);
+    });
+
+    it('the same invoice delivered twice: 200 both times, one row', async () => {
+      const membership = await seed();
+      stripeSays(membership.id);
+
+      await paid('price_v1', 'in_1', 'evt_a').expect(200);
+      await paid('price_v1', 'in_1', 'evt_b').expect(200);
+
+      expect(await invoices.count()).toBe(1);
+    });
+
+    it('two deliveries at the same moment: both 200, one row (the UNIQUE index, not a check in code)', async () => {
+      const membership = await seed();
+      stripeSays(membership.id);
+
+      const answers = await Promise.all([paid('price_v1'), paid('price_v1')]);
+
+      expect(answers.map((res) => res.status)).toEqual([200, 200]);
+      expect(await invoices.count()).toBe(1);
+    });
+
+    it('a subscription that is not ours: 200 and nothing recorded', async () => {
+      stripeSays(null);
+
+      await paid('price_v1').expect(200);
+
+      expect(await invoices.count()).toBe(0);
+    });
+
+    it('Stripe is down during the sync: 500 and nothing recorded; the retry records it', async () => {
+      const membership = await seed();
+      stripeSays(membership.id);
+      gateway.failRetrieve = true;
+
+      await paid('price_v1', 'in_1', 'evt_x').expect(500);
+      expect(await invoices.count()).toBe(0);
+
+      gateway.failRetrieve = false;
+      await paid('price_v1', 'in_1', 'evt_x').expect(200);
+      expect(await invoices.count()).toBe(1);
     });
   });
 });

@@ -5,6 +5,9 @@ import { ClubsService } from '@/modules/clubs/clubs.service';
 // One row of the revenue report: a LOCAL day of the club, the money kept, the number of bookings.
 export type RevenueDay = { day: string; revenueCents: number; bookings: number };
 
+// One row of the membership revenue report (lesson 22b): a LOCAL day, the money of the invoices paid that day.
+export type MembershipRevenueDay = { day: string; revenueCents: number; invoices: number };
+
 // One row of the table load report: every table of the club, idle ones included (hours 0).
 export type TableLoad = { number: number; hours: number; sharePercent: number; place: number };
 
@@ -24,6 +27,51 @@ export class ReportsService {
       throw new BadRequestException('from must not be after to');
     }
     return this.queryRevenue(clubId, from, to);
+  }
+
+  async membershipRevenueByDay(
+    clubId: string,
+    from: string,
+    to: string,
+  ): Promise<MembershipRevenueDay[]> {
+    await this.clubs.findById(clubId);
+    if (from > to) {
+      throw new BadRequestException('from must not be after to');
+    }
+    return this.queryMembershipRevenue(clubId, from, to);
+  }
+
+  // Lesson 22b: the money of paid membership invoices per LOCAL day of the club.
+  //   membership_invoices i -> memberships m (i."membershipId") -> clubs c (m."clubId"), only club $1
+  //   the day = i."paidAt" in the club's time zone, between $2 and $3 (both included, like queryRevenue)
+  //   columns: day (as text), revenue_cents = SUM("amountCents"), invoices = COUNT(*); ordered by day
+  //   Map the strings of the driver to numbers, like queryRevenue does.
+  //   shortcut: memberships bought before plans existed have no clubId and are in no club's report.
+  private async queryMembershipRevenue(
+    clubId: string,
+    from: string,
+    to: string,
+  ): Promise<MembershipRevenueDay[]> {
+    const query = `SELECT (o."paidAt" AT TIME ZONE c.timezone) ::date::text AS day,
+                    SUM(o."amountCents") AS revenue_cents,COUNT(*) AS invoices
+                   FROM membership_invoices o
+                       JOIN memberships t
+                   ON t.id = o."membershipId"
+                       JOIN clubs c ON c.id = t."clubId"
+                     AND c.id = $1
+                     AND (o."paidAt" AT TIME ZONE c.timezone)::date BETWEEN $2 AND $3
+                   GROUP BY day
+                   ORDER BY day`;
+    const result: {
+      day: string;
+      revenue_cents: string;
+      invoices: string;
+    }[] = await this.dataSource.query(query, [clubId, from, to]);
+    return result.map((row) => ({
+      day: row.day,
+      revenueCents: Number(row.revenue_cents),
+      invoices: Number(row.invoices),
+    }));
   }
 
   async tableLoad(clubId: string, from: string, to: string): Promise<TableLoad[]> {
