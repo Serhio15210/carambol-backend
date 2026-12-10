@@ -45,6 +45,7 @@
     "class-validator": "^0.14.2",
     "geolib": "^4.0.2",
     "ioredis": "^5.11.1",
+    "nodemailer": "^10.6.6",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.20.0",

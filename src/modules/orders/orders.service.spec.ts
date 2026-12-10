@@ -165,10 +165,12 @@ type FakeManager = {
   create: (target: unknown, data: object) => object;
   save: Save;
   getRepository: (target: unknown) => { create: (data: object) => object; save: Save };
+  insert: (target: unknown, data: object) => Promise<unknown>;
 };
 
 class FakeDataSource {
   committed: Row[] = [];
+  outbox: object[] = []; // outbox rows (lesson 23), committed together with the orders
   transactions = 0;
   nextId = 0;
   conflictingTables = new Set<string>(); // saving one of these fails, like the exclusion constraint
@@ -185,14 +187,17 @@ class FakeDataSource {
       pending.push(row);
       return Promise.resolve(row);
     };
+    const pendingOutbox: object[] = [];
     const create = (_target: unknown, data: object) => ({ ...data });
     const manager: FakeManager = {
       create,
       save,
       getRepository: () => ({ create: (data) => data, save }),
+      insert: (_target, data) => Promise.resolve(pendingOutbox.push(data)),
     };
     const result = await work(manager);
     this.committed.push(...pending); // only reached when `work` did not throw
+    this.outbox.push(...pendingOutbox);
     return result;
   };
 }
@@ -366,9 +371,19 @@ function setupOrders(findAndCount = jest.fn()) {
     findAndCount,
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  // A transaction whose manager updates the same rows and remembers the outbox rows (lesson 23).
+  const outbox: object[] = [];
+  const dataSource = {
+    transaction: <T>(work: (manager: unknown) => Promise<T>) =>
+      work({
+        update: (_target: unknown, where: Partial<Order>, set: Partial<Order>) =>
+          repo.update(where, set),
+        insert: (_target: unknown, data: object) => Promise.resolve(outbox.push(data)),
+      }),
+  };
   const service = new OrdersService(
     repo as unknown as Repository<Order>,
-    {} as DataSource,
+    dataSource as unknown as DataSource,
     {} as BilliardTablesService,
     {} as RoomsService,
     {} as ClubScheduleService,
@@ -378,7 +393,7 @@ function setupOrders(findAndCount = jest.fn()) {
     {} as ConfigService,
     {} as MembershipsService,
   );
-  return { service, repo, audit, rows };
+  return { service, repo, audit, rows, outbox };
 }
 
 describe('OrdersService.cancel (your part)', () => {

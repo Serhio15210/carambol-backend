@@ -8,16 +8,24 @@ import { configureApp } from '@/app.setup';
 import { REDIS } from '@/database/redis.module';
 import { ensureSuperadmin } from '@/database/seeds/superadmin.seed';
 import { PAYMENT_GATEWAY, PaymentGateway } from '@/modules/payments/payment-gateway';
+import {
+  NOTIFICATION_SENDER,
+  NotificationSender,
+} from '@/modules/notifications/notification-sender';
 import { User } from '@/modules/users/entities/user.entity';
 
 // The real app: the same modules as production and the same setup as main.ts (configureApp).
-// Pass a payment gateway to replace Stripe (the tests never call the real one).
+// Pass a payment gateway to replace Stripe (the tests never call the real one), and a notification
+// sender to record the messages instead of sending them.
 export async function createTestApp(
-  options: { paymentGateway?: PaymentGateway } = {},
+  options: { paymentGateway?: PaymentGateway; notificationSender?: NotificationSender } = {},
 ): Promise<INestApplication> {
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (options.paymentGateway) {
     builder = builder.overrideProvider(PAYMENT_GATEWAY).useValue(options.paymentGateway);
+  }
+  if (options.notificationSender) {
+    builder = builder.overrideProvider(NOTIFICATION_SENDER).useValue(options.notificationSender);
   }
   const moduleRef = await builder.compile();
   // rawBody: true, like main.ts: webhook signatures are checked against the original bytes.
