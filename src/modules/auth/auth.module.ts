@@ -38,5 +38,7 @@ import { TokenDenylistService } from './token-denylist.service';
     LoginAttemptsService,
     TokenDenylistService,
   ],
+  // The WebSocket gateway (lesson 24) checks tokens the same way as HTTP: same JwtService, same validate().
+  exports: [JwtModule, JwtStrategy],
 })
 export class AuthModule {}

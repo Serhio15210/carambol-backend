@@ -23,6 +23,12 @@ export class ClubStaffService {
     return this.staffRepository.existsBy({ clubId, userId });
   }
 
+  // The clubs this user works in (lesson 24: the socket joins one room per club).
+  async clubIdsOf(userId: string): Promise<string[]> {
+    const rows = await this.staffRepository.find({ where: { userId }, select: { clubId: true } });
+    return rows.map((row) => row.clubId);
+  }
+
   // shortcut: no pagination, a club has a handful of staff; a soft-deleted user stays in the list
   // (the foreign key is not touched by a soft delete); add paging and a join with users if needed.
   async findAllByClub(clubId: string): Promise<ClubStaff[]> {
