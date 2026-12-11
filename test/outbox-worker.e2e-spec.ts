@@ -77,7 +77,8 @@ describe('Outbox worker (e2e)', () => {
 
       const claimed = await outbox.claimBatch(NOW, 2);
 
-      expect(claimed.map((event) => event.id)).toEqual([rows[0].id, rows[1].id]);
+      // UPDATE ... RETURNING gives no order guarantee: check WHICH events were claimed, not their order.
+      expect(claimed.map((event) => event.id).sort()).toEqual([rows[0].id, rows[1].id].sort());
       // Real OutboxEvent fields come back (RETURNING *), not [rows, count].
       expect(claimed[0].type).toBe(OutboxEventType.OrderReserved);
       expect(claimed[0].payload).toEqual({ userId: 'user-0', orderIds: [] });
@@ -146,8 +147,11 @@ describe('Outbox worker (e2e)', () => {
         const claimed = await Promise.race([outbox.claimBatch(NOW, 10), timeout]);
 
         expect(claimed).not.toBe('waited');
-        expect((claimed as OutboxEvent[]).map((event) => event.id)).toEqual(
-          rows.slice(10).map((row) => row.id),
+        expect((claimed as OutboxEvent[]).map((event) => event.id).sort()).toEqual(
+          rows
+            .slice(10)
+            .map((row) => row.id)
+            .sort(),
         );
       } finally {
         await workerA.rollbackTransaction();
