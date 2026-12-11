@@ -23,6 +23,11 @@ export type AppConfig = {
     // test would change its data).
     enabled: boolean;
   };
+  mail: {
+    // Development: Mailpit from docker compose. Production: the SMTP address of a real provider.
+    smtpUrl: string;
+    from: string;
+  };
   stripe: {
     // Both are empty until the developer fills them in .env: the app starts anyway, only paying needs them.
     secretKey: string;
@@ -55,6 +60,10 @@ export const configuration = (): AppConfig => ({
   },
   scheduler: {
     enabled: process.env.SCHEDULER_ENABLED !== 'false',
+  },
+  mail: {
+    smtpUrl: process.env.SMTP_URL ?? 'smtp://localhost:1025',
+    from: process.env.MAIL_FROM ?? 'Carambol <no-reply@carambol.local>',
   },
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY ?? '',

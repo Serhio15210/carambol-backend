@@ -29,6 +29,9 @@ import { applyDiscount, MIN_CHARGE_CENTS, priceCents } from './pricing';
 import { UserRole } from '@/modules/users/types/user-role.enum';
 import { AuditAction } from '@/modules/audit/types/audit-action.enum';
 import { PaymentStatus } from '@/modules/orders/payments/payment-status.enum';
+import { OutboxEvent } from '@/modules/notifications/entities/outbox-event.entity';
+import { OutboxEventType } from '@/modules/notifications/types/outbox-event-type.enum';
+import { OrderEventPayload } from '@/modules/notifications/types/order-event-payload';
 
 export type BookingRequest = { tableIds: string[]; startsAt: Date; endsAt: Date };
 
@@ -210,6 +213,10 @@ export class OrdersService {
   //    number of tables, currency and expiresAt from `terms`, status PaymentStatus.PENDING;
   // b) then every order gets status OrderStatus.PENDING, paymentId = that payment's id, and priceCents.
   // A FREE booking (priceCents 0) stays as it is now: no payment, the orders are reserved at once.
+  //
+  // A free booking is reserved right here, so the same transaction writes ONE OrderReserved outbox row
+  // with the ids of all created orders (lesson 23).
+  // A paid booking writes nothing here: it is only pending until the payment is confirmed.
   async saveAll(
     userId: string,
     { tableIds, startsAt, endsAt }: BookingRequest,
@@ -244,6 +251,12 @@ export class OrdersService {
         const order = manager.create(Order, orderPayload);
         await manager.save(order);
         created.push(order);
+      }
+      if (terms.priceCents === 0 && !payment) {
+        await manager.insert(OutboxEvent, {
+          payload: { userId, orderIds: created.map((item) => item.id) },
+          type: OutboxEventType.OrderReserved,
+        });
       }
     });
 
@@ -285,6 +298,11 @@ export class OrdersService {
   // If the refund fails, the booking must stay reserved: throw ServiceUnavailableException (503) so
   // the client can simply try again (the same key makes the retry safe). A free booking: no refund.
   // shortcut: no cancellation fee and the payment keeps status succeeded after a partial refund.
+  //
+  // Lesson 23: the client must hear about the cancellation, so ONE
+  // OrderCancelled outbox row is written ({ userId: the OWNER of the booking, orderIds: [this order] }) in the
+  // SAME transaction as the conditional update, and only when the update really cancelled it
+  // (a 409 writes nothing). The refund stays BEFORE and OUTSIDE the transaction (a network call).
   async cancel(actor: Actor, id: string, now = new Date()): Promise<Order> {
     const order = await this.ordersRepository.findOneBy({ id });
     if (!order) {
@@ -315,13 +333,22 @@ export class OrdersService {
         }
       }
     }
-    const saved = await this.ordersRepository.update(
-      { id: order.id, status: OrderStatus.RESERVED },
-      { status: OrderStatus.CANCELLED },
-    );
-    if (!saved.affected) {
-      throw new ConflictException('Order was already cancelled by another request');
-    }
+    await this.dataSource.transaction(async (manager) => {
+      const saved = await manager.update(
+        Order,
+        { id: order.id, status: OrderStatus.RESERVED },
+        { status: OrderStatus.CANCELLED },
+      );
+
+      if (!saved.affected) {
+        throw new ConflictException('Order was already cancelled by another request');
+      }
+      await manager.insert(OutboxEvent, {
+        payload: { userId: order.userId, orderIds: [order.id] },
+        type: OutboxEventType.OrderCancelled,
+      });
+    });
+
     if ([UserRole.SUPERADMIN, UserRole.ADMIN].includes(actor.role)) {
       await this.audit.record(actor.id, AuditAction.OrderCancel, id, { userId: order.userId });
     }
@@ -340,8 +367,14 @@ export class OrdersService {
   // late any more. This is BEST EFFORT: if Stripe fails, do NOT throw (our database is already right,
   // and a late payment is refunded by confirmPayment anyway); log a warning with this.logger.warn and
   // go on with the next payment.
+  //
+  // Lesson 23: every user whose booking expired must hear about it. Inside the
+  // SAME transaction ONE PaymentExpired outbox row is written PER expired payment:
+  // { userId: the payment's user, orderIds: the orders of THAT payment }. Hints: RETURNING can give
+  // more columns (the type of `expired` must say so too), and manager.insert accepts an ARRAY of rows
+  // (one INSERT for the whole batch).
   async cancelExpiredUnpaid(now = new Date()): Promise<number> {
-    let expired: { id: string; stripePaymentIntentId: string | null }[] = [];
+    let expired: { id: string; stripePaymentIntentId: string | null; userId: string }[] = [];
     await this.dataSource.transaction(async (manager) => {
       const result = await manager
         .createQueryBuilder()
@@ -349,13 +382,30 @@ export class OrdersService {
         .set({ status: PaymentStatus.EXPIRED })
         .where('status = :status', { status: PaymentStatus.PENDING })
         .andWhere('"expiresAt" <= :now', { now })
-        .returning(['id', 'stripePaymentIntentId'])
+        .returning(['id', 'stripePaymentIntentId', 'userId'])
         .execute();
-      expired = result.raw as { id: string; stripePaymentIntentId: string | null }[];
+      expired = result.raw as typeof expired;
       await manager.update(
         Order,
         { paymentId: In(expired.map((p) => p.id)), status: OrderStatus.PENDING },
         { status: OrderStatus.CANCELLED },
+      );
+      if (expired.length === 0) {
+        return; // the usual minute: nothing expired, nothing to tell anybody
+      }
+      // One event PER payment: each user hears about their own bookings only.
+      const cancelled = await manager.findBy(Order, {
+        paymentId: In(expired.map((p) => p.id)),
+      });
+      await manager.insert(
+        OutboxEvent,
+        expired.map((payment) => {
+          const payload: OrderEventPayload = {
+            userId: payment.userId,
+            orderIds: cancelled.filter((o) => o.paymentId === payment.id).map((o) => o.id),
+          };
+          return { type: OutboxEventType.PaymentExpired, payload };
+        }),
       );
     });
     for (const item of expired) {
@@ -392,6 +442,10 @@ export class OrdersService {
   //   bookings): then the money goes back. The refund is a network call, so it is made OUTSIDE the
   //   transaction. A failed refund is not caught: the controller answers 500 and Stripe sends the event
   //   again; the idempotency key (our payment id) makes the second refund safe.
+  //
+  // Lesson 23: when the payment is confirmed (inside the transaction, after the
+  // orders became reserved) ONE OrderReserved outbox row is written for the orders of THIS payment
+  // (their ids: read them with the same manager). A duplicate or a late payment writes nothing.
   async confirmPayment(paymentIntentId: string): Promise<PaymentConfirmation> {
     const payment = await this.paymentsRepository.findOneBy({
       stripePaymentIntentId: paymentIntentId,
@@ -413,6 +467,13 @@ export class OrdersService {
         { paymentId: payment.id, status: OrderStatus.PENDING },
         { status: OrderStatus.RESERVED },
       );
+      const orderIds = (await manager.find(Order, { where: { paymentId: payment.id } })).map(
+        (item) => item.id,
+      );
+      await manager.insert(OutboxEvent, {
+        payload: { userId: payment.userId, orderIds },
+        type: OutboxEventType.OrderReserved,
+      });
       return true;
     });
     if (result) {
@@ -427,7 +488,39 @@ export class OrdersService {
     // Its own idempotency key: payment.id already belongs to the request that created the
     // PaymentIntent, and Stripe ties a key to one kind of request (found in the live check).
     await this.gateway.refund({ paymentIntentId, idempotencyKey: `refund:${payment.id}` });
-    await this.paymentsRepository.update(payment.id, { status: PaymentStatus.REFUNDED });
-    return 'refunded';
+    // Lesson 23: the user must hear that the money went back. ONE transaction:
+    // a CONDITIONAL update expired -> refunded; if it changed
+    // nothing, another delivery already recorded the refund -> return 'duplicate' (no event).
+    // Otherwise ONE PaymentRefunded outbox row { userId, orderIds: the orders of this payment }
+    // is written and the answer is 'refunded'. The refund call itself stays where it is: BEFORE, outside the transaction.
+    const updateResult = await this.dataSource.transaction(async (manager) => {
+      const result = await manager.update(
+        Payment,
+        { id: payment.id, status: PaymentStatus.EXPIRED },
+        { status: PaymentStatus.REFUNDED },
+      );
+      if (result.affected === 0) {
+        return 'duplicate';
+      }
+      const orderIds = (await manager.find(Order, { where: { paymentId: payment.id } })).map(
+        (item) => item.id,
+      );
+      await manager.insert(OutboxEvent, {
+        payload: { userId: payment.userId, orderIds },
+        type: OutboxEventType.PaymentRefunded,
+      });
+      return 'refunded';
+    });
+    return updateResult;
+  }
+
+  // For the notifications (lesson 23): the orders of one event with their table, room and club, so
+  // the message can name the table and show the time in the club's own time zone.
+  findForNotification(ids: string[]): Promise<Order[]> {
+    return this.ordersRepository.find({
+      where: { id: In(ids) },
+      relations: { table: { room: { club: true } } },
+      order: { startsAt: 'ASC' },
+    });
   }
 }
