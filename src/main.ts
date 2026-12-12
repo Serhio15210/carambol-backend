@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from '@/app.module';
 import { configureApp } from '@/app.setup';
+import { useRedisIoAdapter } from '@/database/redis-io.adapter';
 
 // Точка входа. Аналог в Express:
 //   const app = express(); app.use(express.json()); app.listen(3000);
@@ -12,6 +13,7 @@ async function bootstrap() {
   // so Nest keeps the original bytes in request.rawBody next to the parsed JSON.
   const app = await NestFactory.create(AppModule, { rawBody: true });
   configureApp(app); // prefix, versioning, validation: shared with the e2e tests
+  await useRedisIoAdapter(app); // sockets of every copy of the app reach each other (lesson 24)
 
   // При остановке (Ctrl+C, docker stop) Nest корректно закроет соединения с БД.
   app.enableShutdownHooks();

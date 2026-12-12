@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { SendMailOptions } from 'nodemailer';
+import { AdminEventsGateway } from './admin-events.gateway';
 import { OrdersService } from '@/modules/orders/orders.service';
 import { UsersService } from '@/modules/users/users.service';
 import { OutboxEvent } from './entities/outbox-event.entity';
@@ -23,6 +24,7 @@ export class SmtpNotificationSender implements NotificationSender {
     private readonly users: UsersService,
     private readonly orders: OrdersService,
     private readonly config: ConfigService,
+    private readonly adminEvents: AdminEventsGateway,
   ) {}
 
   // Delivers ONE event:
@@ -34,14 +36,26 @@ export class SmtpNotificationSender implements NotificationSender {
   //      text, messageId }). from: this.config.getOrThrow<string>('mail.from'). messageId: built from
   //      event.id, e.g. `<${event.id}@carambol.local>`, the same on every retry of this event.
   //   4) an SMTP error is NOT caught: it must reach the worker, which schedules the retry.
+  // Lesson 24: the admin panel gets a signal about the booking, in real time.
+  //   this.adminEvents.notifyClub(clubId, event.type, { clubId, orderIds: payload.orderIds })
+  //   clubId: the club of the orders (all orders of one event are in one club): orders[0].table.room.club.id
+  //   WHERE: the signal is for the CLUB, not for the user, so the "deleted user -> return" must not stop it.
+  //   Load the orders first, notify, and only then do the user part (SMS, email).
+  //   A retry after an SMTP error notifies again: harmless, the panel re-reads the list on a signal.
   async send(event: OutboxEvent): Promise<void> {
     const payload = event.payload as OrderEventPayload;
+    const orders = await this.orders.findForNotification(payload.orderIds);
+    const clubId = orders[0].table.room.club.id;
+    this.adminEvents.notifyClub(clubId, event.type, {
+      clubId,
+      orderIds: payload.orderIds,
+    });
     const user = await this.users.findOneById(payload.userId);
     if (!user) {
       this.logger.warn(`User ${payload.userId} not found, skipping notification ${event.id}`);
       return;
     }
-    const orders = await this.orders.findForNotification(payload.orderIds);
+
     const { subject, text } = renderMessage(event.type, orders);
     this.logger.log(`SMS to user ${user.id}: ${subject}`);
     if (!user.email) {

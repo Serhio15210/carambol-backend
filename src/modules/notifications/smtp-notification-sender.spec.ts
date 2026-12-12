@@ -4,6 +4,7 @@ import { Order } from '@/modules/orders/entities/order.entity';
 import { OrdersService } from '@/modules/orders/orders.service';
 import { User } from '@/modules/users/entities/user.entity';
 import { UsersService } from '@/modules/users/users.service';
+import { AdminEventsGateway } from './admin-events.gateway';
 import { OutboxEvent } from './entities/outbox-event.entity';
 import { SmtpNotificationSender } from './smtp-notification-sender';
 import { OutboxEventType } from './types/outbox-event-type.enum';
@@ -19,7 +20,7 @@ const ORDER = {
   startsAt: new Date('2030-01-07T10:00:00Z'),
   endsAt: new Date('2030-01-07T12:00:00Z'),
   priceCents: 0,
-  table: { number: 3, room: { club: { name: 'Demo Club', timezone: 'Europe/Kyiv' } } },
+  table: { number: 3, room: { club: { id: 'c1', name: 'Demo Club', timezone: 'Europe/Kyiv' } } },
 } as unknown as Order;
 
 function setup(user: Partial<User> | null) {
@@ -37,13 +38,15 @@ function setup(user: Partial<User> | null) {
   const users = { findOneById: jest.fn().mockResolvedValue(user) };
   const orders = { findForNotification: jest.fn().mockResolvedValue([ORDER]) };
   const config = { getOrThrow: jest.fn().mockReturnValue('Carambol <no-reply@carambol.local>') };
+  const adminEvents = { notifyClub: jest.fn() };
   const sender = new SmtpNotificationSender(
     mail,
     users as unknown as UsersService,
     orders as unknown as OrdersService,
     config as unknown as ConfigService,
+    adminEvents as unknown as AdminEventsGateway,
   );
-  return { sender, mail, letters, users, orders };
+  return { sender, mail, letters, users, orders, adminEvents };
 }
 
 describe('SmtpNotificationSender.send (your part)', () => {
@@ -94,5 +97,43 @@ describe('SmtpNotificationSender.send (your part)', () => {
     mail.fail = true;
 
     await expect(sender.send(EVENT)).rejects.toThrow('SMTP 421');
+  });
+});
+
+describe('SmtpNotificationSender.send: a signal to the admin panel (lesson 24, step 5, your part)', () => {
+  const SIGNAL = ['c1', OutboxEventType.OrderReserved, { clubId: 'c1', orderIds: ['o1'] }];
+
+  it('the admins and the staff of the club of the orders get one signal', async () => {
+    const { sender, adminEvents } = setup({ id: 'u1', email: 'ivan@example.com' });
+
+    await sender.send(EVENT);
+
+    expect(adminEvents.notifyClub).toHaveBeenCalledTimes(1);
+    expect(adminEvents.notifyClub).toHaveBeenCalledWith(...SIGNAL);
+  });
+
+  it('a deleted user: the club still gets the signal (the booking is real), and still no error', async () => {
+    const { sender, adminEvents } = setup(null);
+
+    await expect(sender.send(EVENT)).resolves.toBeUndefined();
+
+    expect(adminEvents.notifyClub).toHaveBeenCalledWith(...SIGNAL);
+  });
+
+  it('a user without an email address: the club gets the signal', async () => {
+    const { sender, adminEvents } = setup({ id: 'u1', email: null });
+
+    await sender.send(EVENT);
+
+    expect(adminEvents.notifyClub).toHaveBeenCalledWith(...SIGNAL);
+  });
+
+  it('the SMTP server fails: the signal was sent before, the error still reaches the worker', async () => {
+    const { sender, mail, adminEvents } = setup({ id: 'u1', email: 'ivan@example.com' });
+    mail.fail = true;
+
+    await expect(sender.send(EVENT)).rejects.toThrow('SMTP 421');
+
+    expect(adminEvents.notifyClub).toHaveBeenCalledWith(...SIGNAL);
   });
 });

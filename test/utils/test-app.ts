@@ -5,6 +5,7 @@ import { Redis } from 'ioredis';
 import { DataSource } from 'typeorm';
 import { AppModule } from '@/app.module';
 import { configureApp } from '@/app.setup';
+import { useRedisIoAdapter } from '@/database/redis-io.adapter';
 import { REDIS } from '@/database/redis.module';
 import { ensureSuperadmin } from '@/database/seeds/superadmin.seed';
 import { PAYMENT_GATEWAY, PaymentGateway } from '@/modules/payments/payment-gateway';
@@ -31,6 +32,7 @@ export async function createTestApp(
   // rawBody: true, like main.ts: webhook signatures are checked against the original bytes.
   const app = moduleRef.createNestApplication({ rawBody: true });
   configureApp(app);
+  await useRedisIoAdapter(app);
   await app.init(); // no listen(): supertest talks to the server in memory
   return app;
 }
