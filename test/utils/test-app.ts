@@ -13,6 +13,7 @@ import { useRedisIoAdapter } from '@/database/redis-io.adapter';
 import { REDIS } from '@/database/redis.module';
 import { ensureSuperadmin } from '@/database/seeds/superadmin.seed';
 import { PAYMENT_GATEWAY, PaymentGateway } from '@/modules/payments/payment-gateway';
+import { STORAGE_GATEWAY, StorageGateway } from '@/modules/storage/storage-gateway';
 import {
   NOTIFICATION_SENDER,
   NotificationSender,
@@ -27,6 +28,7 @@ export async function createTestApp(
     paymentGateway?: PaymentGateway;
     notificationSender?: NotificationSender;
     googleVerifier?: GoogleTokenVerifier;
+    storageGateway?: StorageGateway;
   } = {},
 ): Promise<INestApplication> {
   let builder = Test.createTestingModule({ imports: [AppModule] });
@@ -38,6 +40,9 @@ export async function createTestApp(
   }
   if (options.googleVerifier) {
     builder = builder.overrideProvider(GOOGLE_TOKEN_VERIFIER).useValue(options.googleVerifier);
+  }
+  if (options.storageGateway) {
+    builder = builder.overrideProvider(STORAGE_GATEWAY).useValue(options.storageGateway);
   }
   const moduleRef = await builder.compile();
   // rawBody: true, like main.ts: webhook signatures are checked against the original bytes.

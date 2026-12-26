@@ -48,6 +48,14 @@ export type AppConfig = {
     // shortcut: one placeholder page; point it at the real frontend when there is one.
     checkoutReturnUrl: string;
   };
+  storage: {
+    // AWS S3 for photos and videos (lesson 26). All empty: the app starts, only uploads answer 503.
+    // The keys belong to an IAM user that may touch this one bucket only, never to the root account.
+    region: string;
+    bucket: string;
+    accessKeyId: string;
+    secretAccessKey: string;
+  };
 };
 
 export const configuration = (): AppConfig => ({
@@ -84,5 +92,11 @@ export const configuration = (): AppConfig => ({
     currency: 'usd',
     paymentWindowMinutes: Number(process.env.PAYMENT_WINDOW_MINUTES ?? 15),
     checkoutReturnUrl: process.env.CHECKOUT_RETURN_URL ?? 'https://example.com/membership',
+  },
+  storage: {
+    region: process.env.AWS_REGION ?? '',
+    bucket: process.env.AWS_S3_BUCKET ?? '',
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID ?? '',
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? '',
   },
 });
