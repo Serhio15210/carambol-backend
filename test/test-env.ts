@@ -23,4 +23,7 @@ export function useTestEnv(): void {
   // leak in), and the webhook secret is a fixed fake one that the tests sign their webhooks with.
   process.env.STRIPE_SECRET_KEY = '';
   process.env.STRIPE_WEBHOOK_SECRET = 'whsec_e2e_test_secret';
+  // The tests never talk to S3 either (FakeStorageGateway): real keys from .env must not leak in.
+  process.env.AWS_ACCESS_KEY_ID = '';
+  process.env.AWS_SECRET_ACCESS_KEY = '';
 }

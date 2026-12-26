@@ -61,5 +61,20 @@ export const validateEnv = (env: RawEnv): RawEnv => {
     }
   }
 
+  // AWS: an access key ID is AKIA + 16 characters; a secret key or an account number pasted by mistake fails here.
+  const awsKeyId = env.AWS_ACCESS_KEY_ID;
+  if (awsKeyId !== undefined && awsKeyId !== '') {
+    if (typeof awsKeyId !== 'string' || !/^AKIA[A-Z0-9]{16}$/.test(awsKeyId)) {
+      throw new Error('AWS_ACCESS_KEY_ID must be an IAM access key ID (AKIA + 16 characters)');
+    }
+  }
+  // The region of the bucket: presigned URLs are signed for it, a wrong one makes S3 refuse every URL.
+  const awsRegion = env.AWS_REGION;
+  if (awsRegion !== undefined && awsRegion !== '') {
+    if (typeof awsRegion !== 'string' || !/^[a-z]{2}(-[a-z]+)+-\d$/.test(awsRegion)) {
+      throw new Error('AWS_REGION must be a region code like eu-north-1');
+    }
+  }
+
   return env;
 };

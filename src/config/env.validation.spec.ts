@@ -57,4 +57,16 @@ describe('validateEnv: payments', () => {
       /GOOGLE_CLIENT_ID/,
     );
   });
+
+  it('AWS: empty is fine, a key ID and a region code pass, a pasted secret or region name is refused', () => {
+    expect(() => validateEnv({ ...base, AWS_ACCESS_KEY_ID: '', AWS_REGION: '' })).not.toThrow();
+    expect(() =>
+      validateEnv({ ...base, AWS_ACCESS_KEY_ID: 'AKIAABCDEFGHIJKLMNOP', AWS_REGION: 'eu-north-1' }),
+    ).not.toThrow();
+    // 40 characters with a slash: this is what a SECRET access key looks like
+    expect(() =>
+      validateEnv({ ...base, AWS_ACCESS_KEY_ID: 'abcd/EFGHijklMNOPqrstUVWXyz0123456789abcd' }),
+    ).toThrow(/AWS_ACCESS_KEY_ID/);
+    expect(() => validateEnv({ ...base, AWS_REGION: 'Stockholm' })).toThrow(/AWS_REGION/);
+  });
 });
