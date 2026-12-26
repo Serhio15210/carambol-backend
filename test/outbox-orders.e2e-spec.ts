@@ -92,6 +92,7 @@ describe('Outbox: booking events (e2e)', () => {
     await resetDatabase(app);
     adminToken = await loginAsSuperadmin(app);
     player = await registerUser(app);
+    await events.clear(); // registration writes its own account events (lesson 25): start with an empty outbox
   });
 
   afterAll(async () => {

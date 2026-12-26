@@ -3,14 +3,22 @@ import { OutboxEventType } from './types/outbox-event-type.enum';
 
 export type Message = { subject: string; text: string };
 
-const SUBJECTS: Record<OutboxEventType, string> = {
+// The events about bookings: account emails (lesson 25) are built elsewhere, they have no orders.
+export type OrderEventType = Exclude<
+  OutboxEventType,
+  | OutboxEventType.PasswordResetRequested
+  | OutboxEventType.EmailVerificationRequested
+  | OutboxEventType.PhoneCodeRequested
+>;
+
+const SUBJECTS: Record<OrderEventType, string> = {
   [OutboxEventType.OrderReserved]: 'Your booking is confirmed',
   [OutboxEventType.OrderCancelled]: 'Your booking was cancelled',
   [OutboxEventType.PaymentExpired]: 'Your booking was not paid in time',
   [OutboxEventType.PaymentRefunded]: 'Your late payment was refunded',
 };
 
-const INTROS: Record<OutboxEventType, string> = {
+const INTROS: Record<OrderEventType, string> = {
   [OutboxEventType.OrderReserved]: 'See you at the table:',
   [OutboxEventType.OrderCancelled]:
     'This booking was cancelled. If you paid for it, the money goes back to your card:',
@@ -35,7 +43,7 @@ function localTime(at: Date, timeZone: string): string {
 
 // One line per booked table. The orders must come with table.room.club (findForNotification).
 // shortcut: English plain text only; add HTML and the user's language when there is a frontend.
-export function renderMessage(type: OutboxEventType, orders: Order[]): Message {
+export function renderMessage(type: OrderEventType, orders: Order[]): Message {
   const lines = orders.map((order) => {
     const club = order.table.room.club;
     const ends = localTime(order.endsAt, club.timezone).split(', ')[1];

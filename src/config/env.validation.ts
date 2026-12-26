@@ -48,5 +48,18 @@ export const validateEnv = (env: RawEnv): RawEnv => {
     throw new Error('PAYMENT_WINDOW_MINUTES must be a positive integer');
   }
 
+  // The client ID ends with .apps.googleusercontent.com; the client SECRET (GOCSPX-...) is a common mix-up.
+  const googleClientId = env.GOOGLE_CLIENT_ID;
+  if (googleClientId !== undefined && googleClientId !== '') {
+    if (
+      typeof googleClientId !== 'string' ||
+      !googleClientId.endsWith('.apps.googleusercontent.com')
+    ) {
+      throw new Error(
+        'GOOGLE_CLIENT_ID must be an OAuth client ID (ends with .apps.googleusercontent.com)',
+      );
+    }
+  }
+
   return env;
 };

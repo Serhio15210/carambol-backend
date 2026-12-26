@@ -1,3 +1,9 @@
+import { Redis } from 'ioredis';
+import { Repository } from 'typeorm';
+import { OutboxEvent } from '@/modules/notifications/entities/outbox-event.entity';
+import { TokenDenylistService } from './token-denylist.service';
+import { VerificationService } from './verification.service';
+import { GoogleTokenVerifier } from './google/google-token-verifier';
 import { UnauthorizedException } from '@nestjs/common';
 import { hash } from 'bcryptjs';
 import { User } from '@/modules/users/entities/user.entity';
@@ -28,6 +34,9 @@ describe('AuthService.login', () => {
       phone: '+380671234567',
       role: UserRole.USER,
       blockedAt: null,
+      emailVerifiedAt: null,
+      phoneVerifiedAt: null,
+      googleId: null,
       deletedAt: null,
       passwordHash: await hash('password123', 4), // low cost keeps the test fast
       createdAt: new Date(),
@@ -43,6 +52,11 @@ describe('AuthService.login', () => {
       { findByLoginWithPassword } as unknown as UsersService,
       { createSession } as unknown as SessionsService,
       attempts as unknown as LoginAttemptsService,
+      {} as TokenDenylistService,
+      {} as Redis,
+      {} as Repository<OutboxEvent>,
+      {} as VerificationService,
+      {} as GoogleTokenVerifier,
     );
   });
 

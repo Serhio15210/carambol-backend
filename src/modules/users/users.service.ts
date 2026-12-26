@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Brackets, Repository } from 'typeorm';
+import { Brackets, Repository, IsNull } from 'typeorm';
 import { paginate, PaginatedResponse } from '@/common/types/paginated-response.type';
 import { hashPassword } from '@/common/security/password';
 import { AuditService } from '@/modules/audit/audit.service';
@@ -21,10 +21,13 @@ export type CreateUserInput = {
   userName: string;
   firstName: string;
   lastName: string;
-  email?: string;
-  phone: string;
+  email?: string | null;
+  phone?: string | null;
   passwordHash: string;
   role?: UserRole;
+  // Sign in with Google (lesson 25)
+  googleId?: string;
+  emailVerifiedAt?: Date | null;
 };
 
 // Who performs an admin operation. RequestUser (from Auth) fits this shape,
@@ -47,6 +50,24 @@ export class UsersService {
 
   // Returns null when the user does not exist (used by JwtStrategy on every request).
   // Soft-deleted users are never found: TypeORM adds "deletedAt IS NULL" automatically.
+  // Sign in with Google (lesson 25).
+  findOneByGoogleId(googleId: string): Promise<User | null> {
+    return this.usersRepository.findOneBy({ googleId });
+  }
+
+  findOneByEmail(email: string): Promise<User | null> {
+    return this.usersRepository.findOneBy({ email: email.toLowerCase() });
+  }
+
+  async linkGoogle(id: string, googleId: string): Promise<void> {
+    await this.usersRepository.update({ id }, { googleId });
+  }
+
+  // Login by SMS (lesson 25). Soft-deleted users are hidden by TypeORM, as everywhere.
+  findOneByPhone(phone: string): Promise<User | null> {
+    return this.usersRepository.findOneBy({ phone });
+  }
+
   findOneById(id: string): Promise<User | null> {
     return this.usersRepository.findOneBy({ id });
   }
@@ -67,6 +88,26 @@ export class UsersService {
       .addSelect('user.passwordHash')
       .where('user.email = :login OR user.userName = :login OR user.phone = :login', { login })
       .getOne();
+  }
+
+  // Lesson 25. Conditional: the first confirmation sets the moment, a repeated one keeps it.
+  async markEmailVerified(id: string): Promise<void> {
+    await this.usersRepository.update(
+      { id, emailVerifiedAt: IsNull() },
+      { emailVerifiedAt: new Date() },
+    );
+  }
+
+  async markPhoneVerified(id: string): Promise<void> {
+    await this.usersRepository.update(
+      { id, phoneVerifiedAt: IsNull() },
+      { phoneVerifiedAt: new Date() },
+    );
+  }
+
+  // A new password (lesson 25, password reset). The caller hashes it.
+  async updatePasswordHash(id: string, passwordHash: string): Promise<void> {
+    await this.usersRepository.update({ id }, { passwordHash });
   }
 
   // Заранее проверять уникальность email/phone не нужно: это гарантирует

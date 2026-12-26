@@ -27,6 +27,14 @@ export type AppConfig = {
     // Development: Mailpit from docker compose. Production: the SMTP address of a real provider.
     smtpUrl: string;
     from: string;
+    // The page of the frontend that reads ?token=... and calls POST /auth/password-reset/confirm.
+    passwordResetUrl: string;
+    // The page of the frontend that reads ?token=... and calls POST /auth/verify-email.
+    emailVerifyUrl: string;
+  };
+  google: {
+    // OAuth client ID from Google Cloud Console (lesson 25). Empty: "Sign in with Google" answers 503.
+    clientId: string;
   };
   stripe: {
     // Both are empty until the developer fills them in .env: the app starts anyway, only paying needs them.
@@ -64,6 +72,11 @@ export const configuration = (): AppConfig => ({
   mail: {
     smtpUrl: process.env.SMTP_URL ?? 'smtp://localhost:1025',
     from: process.env.MAIL_FROM ?? 'Carambol <no-reply@carambol.local>',
+    passwordResetUrl: process.env.PASSWORD_RESET_URL ?? 'http://localhost:5173/reset-password',
+    emailVerifyUrl: process.env.EMAIL_VERIFY_URL ?? 'http://localhost:5173/verify-email',
+  },
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID ?? '',
   },
   stripe: {
     secretKey: process.env.STRIPE_SECRET_KEY ?? '',
