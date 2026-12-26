@@ -1,5 +1,5 @@
 import { Order } from '@/modules/orders/entities/order.entity';
-import { renderMessage } from './render-message';
+import { OrderEventType, renderMessage } from './render-message';
 import { OutboxEventType } from './types/outbox-event-type.enum';
 
 const order = (startsAt: string, endsAt: string, priceCents: number, timezone = 'Europe/Kyiv') =>
@@ -33,7 +33,16 @@ describe('renderMessage', () => {
   });
 
   it('every event type has its own subject', () => {
-    const subjects = Object.values(OutboxEventType).map((type) => renderMessage(type, []).subject);
+    const subjects = Object.values(OutboxEventType)
+      .filter(
+        (type) =>
+          ![
+            'password.reset_requested',
+            'email.verification_requested',
+            'phone.code_requested',
+          ].includes(type),
+      )
+      .map((type) => renderMessage(type as OrderEventType, []).subject);
 
     expect(new Set(subjects).size).toBe(subjects.length);
   });

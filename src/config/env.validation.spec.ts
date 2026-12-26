@@ -47,4 +47,14 @@ describe('validateEnv: payments', () => {
       'PAYMENT_WINDOW_MINUTES',
     );
   });
+
+  it('GOOGLE_CLIENT_ID: empty is fine, a client id passes, a client SECRET is refused (lesson 25)', () => {
+    expect(() => validateEnv({ ...base, GOOGLE_CLIENT_ID: '' })).not.toThrow();
+    expect(() =>
+      validateEnv({ ...base, GOOGLE_CLIENT_ID: '123-abc.apps.googleusercontent.com' }),
+    ).not.toThrow();
+    expect(() => validateEnv({ ...base, GOOGLE_CLIENT_ID: 'GOCSPX-not-an-id' })).toThrow(
+      /GOOGLE_CLIENT_ID/,
+    );
+  });
 });

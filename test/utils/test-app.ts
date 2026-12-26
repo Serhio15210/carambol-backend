@@ -1,3 +1,7 @@
+import {
+  GOOGLE_TOKEN_VERIFIER,
+  GoogleTokenVerifier,
+} from '@/modules/auth/google/google-token-verifier';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -19,7 +23,11 @@ import { User } from '@/modules/users/entities/user.entity';
 // Pass a payment gateway to replace Stripe (the tests never call the real one), and a notification
 // sender to record the messages instead of sending them.
 export async function createTestApp(
-  options: { paymentGateway?: PaymentGateway; notificationSender?: NotificationSender } = {},
+  options: {
+    paymentGateway?: PaymentGateway;
+    notificationSender?: NotificationSender;
+    googleVerifier?: GoogleTokenVerifier;
+  } = {},
 ): Promise<INestApplication> {
   let builder = Test.createTestingModule({ imports: [AppModule] });
   if (options.paymentGateway) {
@@ -27,6 +35,9 @@ export async function createTestApp(
   }
   if (options.notificationSender) {
     builder = builder.overrideProvider(NOTIFICATION_SENDER).useValue(options.notificationSender);
+  }
+  if (options.googleVerifier) {
+    builder = builder.overrideProvider(GOOGLE_TOKEN_VERIFIER).useValue(options.googleVerifier);
   }
   const moduleRef = await builder.compile();
   // rawBody: true, like main.ts: webhook signatures are checked against the original bytes.

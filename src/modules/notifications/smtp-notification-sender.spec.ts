@@ -37,7 +37,13 @@ function setup(user: Partial<User> | null) {
   };
   const users = { findOneById: jest.fn().mockResolvedValue(user) };
   const orders = { findForNotification: jest.fn().mockResolvedValue([ORDER]) };
-  const config = { getOrThrow: jest.fn().mockReturnValue('Carambol <no-reply@carambol.local>') };
+  const config = {
+    getOrThrow: jest.fn((key: string) =>
+      key === 'mail.passwordResetUrl'
+        ? 'http://localhost:5173/reset-password'
+        : 'Carambol <no-reply@carambol.local>',
+    ),
+  };
   const adminEvents = { notifyClub: jest.fn() };
   const sender = new SmtpNotificationSender(
     mail,
@@ -135,5 +141,35 @@ describe('SmtpNotificationSender.send: a signal to the admin panel (lesson 24, s
     await expect(sender.send(EVENT)).rejects.toThrow('SMTP 421');
 
     expect(adminEvents.notifyClub).toHaveBeenCalledWith(...SIGNAL);
+  });
+});
+
+describe('SmtpNotificationSender.send: a password reset email (lesson 25)', () => {
+  const RESET = {
+    id: 'evt-2',
+    type: OutboxEventType.PasswordResetRequested,
+    payload: { userId: 'u1', token: 'ab'.repeat(32) },
+  } as unknown as OutboxEvent;
+
+  it('sends the link with the token, and touches neither the orders nor the admin panel', async () => {
+    const { sender, letters, orders, adminEvents } = setup({ id: 'u1', email: 'ivan@example.com' });
+
+    await sender.send(RESET);
+
+    expect(letters).toHaveLength(1);
+    expect(letters[0]).toMatchObject({ to: 'ivan@example.com', subject: 'Reset your password' });
+    expect(letters[0].text).toContain(
+      `http://localhost:5173/reset-password?token=${'ab'.repeat(32)}`,
+    );
+    expect(orders.findForNotification).not.toHaveBeenCalled();
+    expect(adminEvents.notifyClub).not.toHaveBeenCalled();
+  });
+
+  it('a deleted user: nothing is sent and no error', async () => {
+    const { sender, mail } = setup(null);
+
+    await expect(sender.send(RESET)).resolves.toBeUndefined();
+
+    expect(mail.sendMail).not.toHaveBeenCalled();
   });
 });
