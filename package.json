@@ -50,6 +50,7 @@
     "class-validator": "^0.14.2",
     "geolib": "^4.0.2",
     "google-auth-library": "^11.4.0",
+    "helmet": "^9.0.0",
     "image-size": "^2.4.0",
     "ioredis": "^5.11.1",
     "nodemailer": "^10.6.6",

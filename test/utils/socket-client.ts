@@ -10,9 +10,11 @@ export async function listenOnFreePort(app: INestApplication): Promise<string> {
 }
 
 // A client of the /admin namespace. reconnection: false, so a refused socket stays closed in tests.
-export function adminSocket(baseUrl: string, token?: string): Socket {
+// origin: pretend to be a browser page on that site (a browser always sends its Origin).
+export function adminSocket(baseUrl: string, token?: string, origin?: string): Socket {
   return io(`${baseUrl}/admin`, {
     auth: token ? { token } : {},
+    extraHeaders: origin ? { Origin: origin } : {},
     transports: ['websocket'],
     reconnection: false,
     forceNew: true,

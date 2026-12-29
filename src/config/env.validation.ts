@@ -75,6 +75,30 @@ export const validateEnv = (env: RawEnv): RawEnv => {
       throw new Error('AWS_REGION must be a region code like eu-north-1');
     }
   }
+  // CORS compares origins character by character: a slash, a path or upper case would silently match
+  // nothing. Parse, rebuild scheme://host[:port], compare with the raw entry (url.origin is "null" for tauri:).
+  const origins = env.CORS_ORIGINS;
+  if (origins !== undefined && origins !== '') {
+    if (typeof origins !== 'string') {
+      throw new Error('CORS_ORIGINS must be a comma-separated string of origins');
+    }
+    const originList = origins
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean); // the same split as configuration.ts: a trailing comma is not an error
+    for (const origin of originList) {
+      try {
+        const url = new URL(origin);
+        if (origin !== `${url.protocol}//${url.hostname}${url.port ? `:${url.port}` : ''}`) {
+          throw new Error();
+        }
+      } catch {
+        throw new Error(
+          `CORS_ORIGINS contains an invalid origin. Each origin must be a valid URL.`,
+        );
+      }
+    }
+  }
 
   return env;
 };

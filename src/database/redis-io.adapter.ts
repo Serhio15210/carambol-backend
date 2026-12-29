@@ -1,4 +1,5 @@
 import { INestApplicationContext } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { Redis } from 'ioredis';
@@ -25,7 +26,23 @@ export class RedisIoAdapter extends IoAdapter {
   }
 
   createIOServer(port: number, options?: ServerOptions): Server {
-    const server = super.createIOServer(port, options) as Server;
+    const origins = this.app.get(ConfigService).getOrThrow<string[]>('app.corsOrigins');
+    const ioOptions: Partial<ServerOptions> = {
+      ...options,
+      // Long-polling is plain HTTP: these headers let our browser pages read its answers.
+      cors: { origin: origins },
+      // A WebSocket is NOT covered by CORS: a page on any site may open one to us, the browser only
+      // reports where it came from in the Origin header. Engine.IO calls this before every handshake.
+      // Refused: a browser page on a foreign site. No Origin at all: not a browser, the token decides.
+      // The text goes to the client, so it never echoes what the client sent.
+      allowRequest: (request, callback) => {
+        if (request.headers.origin && !origins.includes(request.headers.origin)) {
+          return callback(`Origin not allowed`, false);
+        }
+        return callback(null, true);
+      },
+    };
+    const server = super.createIOServer(port, ioOptions) as Server;
     if (!this.pub || !this.sub) {
       throw new Error('RedisIoAdapter.connect() must run before the app starts listening');
     }
