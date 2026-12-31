@@ -27,7 +27,14 @@ describe('UsersService admin operations', () => {
     create.mockImplementation((input: Partial<User>) => input);
     record.mockResolvedValue(undefined);
     service = new UsersService(
-      { findOneBy, save, create, merge, softDelete } as unknown as Repository<User>,
+      {
+        findOneBy,
+        save,
+        create,
+        merge,
+        softDelete,
+        update: jest.fn(),
+      } as unknown as Repository<User>,
       { record } as unknown as AuditService,
     );
   });

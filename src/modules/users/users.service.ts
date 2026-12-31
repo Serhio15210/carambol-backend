@@ -16,6 +16,8 @@ import { GetUsersQueryDto } from './dto/get-users-query.dto';
 import { CreateUserByAdminDto } from './dto/create-user-by-admin.dto';
 import { ROLE_RANK, UserRole } from './types/user-role.enum';
 import { PublicUser, toPublicUser } from './types/public-user.type';
+import { randomBytes } from 'crypto';
+import { compare } from 'bcryptjs';
 
 export type CreateUserInput = {
   userName: string;
@@ -181,8 +183,48 @@ export class UsersService {
   async softDelete(actor: Actor, id: string): Promise<void> {
     const user = await this.findById(id);
     this.assertCanManage(actor, user.role);
-    await this.usersRepository.softDelete(id);
+    await this.erase(id);
     await this.audit.record(actor.id, AuditAction.UserDelete, id);
+  }
+
+  // DELETE /users/me (lesson 27): the person erases their own account, confirmed with the password.
+  async deleteMe(userId: string, password: string): Promise<void> {
+    // Checked before bcrypt: an admin is removed by another admin, and a stolen admin token cannot even
+    // try passwords here. Wrong password: 403, not 401 (the token is fine, 401 would log the user out).
+    const user = await this.findById(userId);
+    if (user.role === UserRole.ADMIN || user.role === UserRole.SUPERADMIN) {
+      throw new ForbiddenException('Admins and superadmins cannot delete their own accounts');
+    }
+    const userData = await this.findByLoginWithPassword(user.userName);
+    if (!userData || !(await compare(password, userData.passwordHash))) {
+      throw new ForbiddenException('Invalid password');
+    }
+    await this.erase(userId);
+    await this.audit.record(userId, AuditAction.UserDelete, userId);
+  }
+
+  // Shared by the admin delete and the self delete.
+  private async erase(id: string): Promise<void> {
+    // Erase, not only hide (lesson 27): the row and its id stay for orders, payments and the audit log,
+    // everything that says who it was goes. One conditional UPDATE: two admins at once, the second gets 404.
+    const updated = await this.usersRepository.update(
+      { id, deletedAt: IsNull() },
+      {
+        email: null,
+        phone: null,
+        googleId: null,
+        emailVerifiedAt: null,
+        phoneVerifiedAt: null,
+        userName: `deleted-${id}`,
+        firstName: 'Deleted',
+        lastName: 'User',
+        passwordHash: await hashPassword(randomBytes(32).toString('hex')),
+        deletedAt: new Date(),
+      },
+    );
+    if (updated.affected === 0) {
+      throw new NotFoundException('User not found or already deleted');
+    }
   }
 
   async findAll(query: GetUsersQueryDto): Promise<PaginatedResponse<User>> {

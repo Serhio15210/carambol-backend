@@ -5,6 +5,8 @@ export type AppConfig = {
   app: {
     nodeEnv: string;
     port: number;
+    // Browser origins allowed to call the API (CORS): the Nuxt site, the Tauri app. Empty: none.
+    corsOrigins: string[];
   };
   database: {
     url: string;
@@ -62,6 +64,10 @@ export const configuration = (): AppConfig => ({
   app: {
     nodeEnv: process.env.NODE_ENV ?? 'development',
     port: Number(process.env.PORT ?? 3000),
+    corsOrigins: (process.env.CORS_ORIGINS ?? '')
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
   },
   database: {
     url: process.env.DATABASE_URL ?? '',

@@ -42,6 +42,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Known vulnerabilities in what ships to the server (--omit=dev: not jest or eslint).
+      # high or critical fails the job; moderate is only listed in the log, to be reviewed by hand.
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
       # lint:check is ESLint without --fix: CI must verify code, not silently rewrite it.
       - name: Lint
         run: npm run lint:check

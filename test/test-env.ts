@@ -18,6 +18,7 @@ export function useTestEnv(): void {
   process.env.REDIS_URL = TEST_REDIS_URL;
   process.env.JWT_SECRET ??= 'e2e-test-secret';
   process.env.NODE_ENV = 'test';
+  process.env.CORS_ORIGINS = 'http://localhost:5173,tauri://localhost';
   process.env.SCHEDULER_ENABLED = 'false'; // a cron tick in the middle of a test would change its data
   // The tests never talk to Stripe: the secret key is emptied (a real test key from .env must not
   // leak in), and the webhook secret is a fixed fake one that the tests sign their webhooks with.

@@ -70,3 +70,32 @@ describe('validateEnv: payments', () => {
     expect(() => validateEnv({ ...base, AWS_REGION: 'Stockholm' })).toThrow(/AWS_REGION/);
   });
 });
+
+describe('validateEnv: CORS_ORIGINS', () => {
+  it('may be empty or missing: then no browser site is allowed', () => {
+    expect(() => validateEnv(base)).not.toThrow();
+    expect(() => validateEnv({ ...base, CORS_ORIGINS: '' })).not.toThrow();
+  });
+
+  it('accepts exact origins, spaces around commas and the Tauri schemes', () => {
+    expect(() =>
+      validateEnv({
+        ...base,
+        CORS_ORIGINS:
+          'http://localhost:5173, https://admin.carambol.com ,http://tauri.localhost,tauri://localhost',
+      }),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['*', 'a wildcard would allow every site'],
+    ['null', 'sandboxed iframes and file:// pages send Origin: null, any site can produce it'],
+    ['http://localhost:5173/', 'a trailing slash: a browser never sends one, nothing would match'],
+    ['https://admin.carambol.com/app', 'a path is not part of an origin'],
+    ['localhost:5173', 'no scheme'],
+    ['HTTP://LOCALHOST:5173', 'a browser sends it in lower case, nothing would match'],
+    ['http://localhost:5173,https://evil.example/', 'one bad entry in the list is enough'],
+  ])('refuses %j (%s)', (value) => {
+    expect(() => validateEnv({ ...base, CORS_ORIGINS: value })).toThrow('CORS_ORIGINS');
+  });
+});

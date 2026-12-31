@@ -80,8 +80,9 @@ describe('Outbox worker (e2e)', () => {
       // UPDATE ... RETURNING gives no order guarantee: check WHICH events were claimed, not their order.
       expect(claimed.map((event) => event.id).sort()).toEqual([rows[0].id, rows[1].id].sort());
       // Real OutboxEvent fields come back (RETURNING *), not [rows, count].
-      expect(claimed[0].type).toBe(OutboxEventType.OrderReserved);
-      expect(claimed[0].payload).toEqual({ userId: 'user-0', orderIds: [] });
+      const first = claimed.find((event) => event.id === rows[0].id);
+      expect(first?.type).toBe(OutboxEventType.OrderReserved);
+      expect(first?.payload).toEqual({ userId: 'user-0', orderIds: [] });
       const leased = await events.findOneByOrFail({ id: rows[0].id });
       expect(leased.nextAttemptAt.getTime()).toBe(NOW.getTime() + OUTBOX_LEASE_MS);
       // The third one was not taken: still due.

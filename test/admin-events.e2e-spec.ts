@@ -286,4 +286,55 @@ describe('Admin events gateway (e2e)', () => {
       expect(got).toEqual(['club-1']); // once: copy A does not deliver its own message twice
     });
   });
+
+  describe('lesson 27: only our sites may open a socket (CORS_ORIGINS in tests)', () => {
+    it('a page on an allowed site connects', async () => {
+      const socket = adminSocket(baseUrl, await loginAsSuperadmin(app), 'http://localhost:5173');
+      sockets.push(socket);
+
+      await expect(connectionOutcome(socket)).resolves.toBe('connected');
+    });
+
+    it('the Tauri app (tauri://localhost) connects', async () => {
+      const socket = adminSocket(baseUrl, await loginAsSuperadmin(app), 'tauri://localhost');
+      sockets.push(socket);
+
+      await expect(connectionOutcome(socket)).resolves.toBe('connected');
+    });
+
+    it('a page on a foreign site is refused even with a valid token', async () => {
+      const socket = adminSocket(baseUrl, await loginAsSuperadmin(app), 'https://evil.example');
+      sockets.push(socket);
+
+      await expect(connectionOutcome(socket)).resolves.toBe('disconnected');
+    });
+
+    it('a look-alike origin is foreign too', async () => {
+      const token = await loginAsSuperadmin(app);
+      for (const origin of ['http://localhost:5174', 'http://localhost:5173.evil.example']) {
+        const socket = adminSocket(baseUrl, token, origin);
+        sockets.push(socket);
+        await expect(connectionOutcome(socket)).resolves.toBe('disconnected');
+      }
+    });
+
+    it('a client without an Origin header (a server, a mobile app) connects', async () => {
+      const socket = adminSocket(baseUrl, await loginAsSuperadmin(app));
+      sockets.push(socket);
+
+      await expect(connectionOutcome(socket)).resolves.toBe('connected');
+    });
+
+    it('long-polling: an allowed site may read the answer, a foreign site is refused', async () => {
+      const handshake = (origin: string) =>
+        fetch(`${baseUrl}/socket.io/?EIO=4&transport=polling`, { headers: { Origin: origin } });
+
+      const ours = await handshake('http://localhost:5173');
+      const foreign = await handshake('https://evil.example');
+
+      expect(ours.status).toBe(200);
+      expect(ours.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+      expect(foreign.status).toBe(403);
+    });
+  });
 });
